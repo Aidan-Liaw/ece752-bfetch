@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <unordered_set>
 #include <vector>
 #include "sim_common_structs.h"
 #include "core_lookahead.h"
@@ -133,7 +134,7 @@ public:
         bool per_load_filter = true;
         int filter_init = 2;          // each of the three counters
         int filter_threshold = FILTER_THRESHOLD;   // a load is allowed while its three counters sum to at least this
-        int probe_period = 0;         // 0 as in the paper; N lets one blocked candidate in N through
+        uint64_t probe_period = 0;         // 0 as in the paper; N lets one blocked candidate in N through
         int shadow = 0;               // oracle mode only: also score the core predictor along the true path,
                                       // 1 with register values from the lookahead start, 2 with true values
     };
@@ -155,6 +156,7 @@ public:
         filter_init = c.filter_init;
         filter_threshold = c.filter_threshold;
         probe_period = c.probe_period;
+        probe_phase = 0;
         shadow = c.shadow != 0 && c.predictor == LookaheadPredictor::Oracle && core_lookahead != nullptr;
         shadow_fresh = shadow && c.shadow == 2;
         for (auto &t : filter) t.fill(static_cast<uint8_t>(std::min(c.filter_init, 7)));
@@ -240,11 +242,31 @@ public:
     }
 
     // Feedback from the L1D about a block B-Fetch prefetched for `load_pc`.
-    void filter_feedback(uint64_t load_pc, bool useful)
+    void filter_feedback(uint64_t load_pc, bool useful, bool probe = false)
     {
+        if (probe) {
+            stat_probe_useful += useful;
+            stat_probe_unused += !useful;
+        }
+        // The cache uses PC zero for an unknown owner. Probe provenance permits measuring
+        // that fill's outcome but must never supply an otherwise unavailable training event.
+        if (load_pc == 0) return;
+        int before = 0, after = 0;
         for (int t = 0; t < 3; t++) {
             uint8_t &c = filter[t][filter_index(load_pc, t)];
+            before += c;
             c = useful ? std::min<uint8_t>(c + 1, 7) : (c > 0 ? c - 1 : 0);
+            after += c;
+        }
+        if (probe) {
+            stat_probe_increased += after > before;
+            stat_probe_decreased += after < before;
+            if (before < filter_threshold && after >= filter_threshold) {
+                ++stat_probe_recovered;
+                if (recovered_pcs.insert(load_pc).second)
+                    awaiting_allowed.insert(load_pc);
+            }
+            stat_probe_suppressed += before >= filter_threshold && after < filter_threshold;
         }
     }
 
@@ -253,7 +275,13 @@ public:
     // A prefetch may take any free load/store slot up to PF_AGE_LIMIT cycles after it was made,
     // including cycles in which fetch was stalled; the drain loop drops it after that.
     uint64_t last_issue_cycle(const Prefetch &p) const { return p.cycle_generated + PF_AGE_LIMIT; }
-    void drop(const Prefetch &) { ++stat_dropped_old; --stat_issued; }
+    void drop(const Prefetch &p)
+    {
+        ++stat_dropped_old;
+        --stat_issued;
+        stat_probe_expired += p.probe;
+        stat_probe_issued -= p.probe;
+    }
 
     bool issue(Prefetch &p, uint64_t cycle)
     {
@@ -261,6 +289,7 @@ public:
             p = queue.front();
             queue.pop_front();
             ++stat_issued;
+            stat_probe_issued += p.probe;
             return true;
         }
         return false;
@@ -270,6 +299,8 @@ public:
     {
         ++stat_put_back;
         --stat_issued;
+        stat_probe_put_back += p.probe;
+        stat_probe_issued -= p.probe;
         queue.push_front(p);
     }
 
@@ -287,7 +318,7 @@ public:
         printf("BFETCH_PER_LOAD_FILTER = %d\n", use_filter ? 1 : 0);
         printf("BFETCH_FILTER_INIT = %d\n", filter_init);
         printf("BFETCH_FILTER_THRESHOLD = %d\n", filter_threshold);
-        printf("BFETCH_PROBE_PERIOD = %d\n", probe_period);
+        printf("BFETCH_PROBE_PERIOD = %lu\n", probe_period);
         printf("Lookaheads started :%lu\n", stat_lookaheads);
         printf("Branches skipped while engine busy :%lu\n", stat_engine_busy);
         printf("Avg lookahead depth :%.3f\n", stat_depth_sum / la);
@@ -332,6 +363,25 @@ public:
         printf("Prefetches issued :%lu\n", stat_issued);
         printf("Prefetches dropped, too old :%lu\n", stat_dropped_old);
         printf("Prefetches delayed by LDST contention :%lu\n", stat_put_back);
+        const uint64_t blocked = stat_filtered + stat_probes;
+        printf("Retry blocked candidates :%lu\n", blocked);
+        printf("Retry opportunities :%lu\n", probe_period ? blocked : 0);
+        printf("Retry eligible :%lu\n", stat_probes);
+        printf("Retry recent duplicates :%lu\n", stat_probe_dup_recent);
+        printf("Retry queue duplicates :%lu\n", stat_probe_dup_queue);
+        printf("Retry queue full :%lu\n", stat_probe_queue_full);
+        printf("Retry queued :%lu\n", stat_probe_queued);
+        printf("Retry issued :%lu\n", stat_probe_issued);
+        printf("Retry expired :%lu\n", stat_probe_expired);
+        printf("Retry LDST putbacks :%lu\n", stat_probe_put_back);
+        printf("Retry useful :%lu\n", stat_probe_useful);
+        printf("Retry unused evictions :%lu\n", stat_probe_unused);
+        printf("Retry score increases :%lu\n", stat_probe_increased);
+        printf("Retry score decreases :%lu\n", stat_probe_decreased);
+        printf("Retry blocked to allowed :%lu\n", stat_probe_recovered);
+        printf("Retry allowed to blocked :%lu\n", stat_probe_suppressed);
+        printf("Retry recovered PCs :%zu\n", recovered_pcs.size());
+        printf("Retry recovered PCs later allowed :%zu\n", recovered_pcs.size() - awaiting_allowed.size());
         printf("Tournament cond branches :%lu\n", stat_tournament_cond);
         printf("Tournament cond correct :%lu\n", stat_tournament_correct);
     }
@@ -359,7 +409,7 @@ private:
     bool use_filter = true;
     int filter_init = 2;
     int filter_threshold = FILTER_THRESHOLD;
-    int probe_period = 0;
+    uint64_t probe_period = 0;
     CoreLookahead *core = nullptr;
 
     TournamentPredictor tournament;
@@ -371,7 +421,7 @@ private:
     std::vector<BrTCEntry> brtc;
     std::vector<MHTEntry> mht;
     std::array<std::array<uint8_t, FILTER_ENTRIES>, 3> filter;
-    uint64_t probe_counter = 0;
+    uint64_t probe_phase = 0;   // number of blocked candidates since last eligibility
 
     std::array<std::array<RegWrite, ARF_DEPTH>, 32> arf{};
     std::array<int, 32> arf_head{}, arf_count{};
@@ -402,6 +452,13 @@ private:
     uint64_t stat_onpath_primary = 0, stat_primary_exact = 0, stat_primary_near = 0;
     uint64_t stat_dup_recent = 0, stat_dup_queue = 0, stat_queue_full = 0, stat_queued = 0, stat_issued = 0;
     uint64_t stat_dropped_old = 0, stat_put_back = 0, stat_tournament_cond = 0, stat_tournament_correct = 0;
+
+    // Measurement only. Neither per-PC set supplies input to the predictor, filter or queue.
+    uint64_t stat_probe_dup_recent = 0, stat_probe_dup_queue = 0, stat_probe_queue_full = 0;
+    uint64_t stat_probe_queued = 0, stat_probe_issued = 0, stat_probe_expired = 0, stat_probe_put_back = 0;
+    uint64_t stat_probe_useful = 0, stat_probe_unused = 0, stat_probe_increased = 0, stat_probe_decreased = 0;
+    uint64_t stat_probe_recovered = 0, stat_probe_suppressed = 0;
+    std::unordered_set<uint64_t> recovered_pcs, awaiting_allowed;
 
     // A basic block is named by the branch that leads to it and that branch's outcome,
     // as in the paper's hash of branch PC, direction and target.
@@ -515,18 +572,35 @@ private:
         } else {
             ++stat_offpath_candidates;
         }
+        bool probe = false;
         if (use_filter && !filter_allows(load_pc)) {
-            // The paper does not say how a blocked load comes back, so by default it stays blocked.
-            // probe_period > 0 is an experiment, not part of the design: one blocked candidate in N
-            // still goes out, so a blocked load can earn its way back. Runs v1 and v2 used 16 and 64.
-            if (probe_period == 0 || (++probe_counter % probe_period) != 0) { ++stat_filtered; return; }
+            // The Nth blocked candidate consumes its turn even if a later queue or resource check fails.
+            if (probe_period == 0 || ++probe_phase != probe_period) { ++stat_filtered; return; }
+            probe_phase = 0;
+            probe = true;
             ++stat_probes;
+        } else if (!awaiting_allowed.empty()) {
+            awaiting_allowed.erase(load_pc);
         }
-        if (std::find(recent.begin(), recent.end(), block) != recent.end()) { ++stat_dup_recent; return; }
-        if (std::any_of(queue.begin(), queue.end(), [block](const Prefetch &q) { return q.address == block; })) { ++stat_dup_queue; return; }
-        if (queue.size() >= PF_QUEUE_ENTRIES) { ++stat_queue_full; return; }
+        if (std::find(recent.begin(), recent.end(), block) != recent.end()) {
+            ++stat_dup_recent;
+            stat_probe_dup_recent += probe;
+            return;
+        }
+        if (std::any_of(queue.begin(), queue.end(), [block](const Prefetch &q) { return q.address == block; })) {
+            ++stat_dup_queue;
+            stat_probe_dup_queue += probe;
+            return;
+        }
+        if (queue.size() >= PF_QUEUE_ENTRIES) {
+            ++stat_queue_full;
+            stat_probe_queue_full += probe;
+            return;
+        }
         Prefetch p{block, cycle};
         p.pc = load_pc;
+        p.probe = probe;
+        stat_probe_queued += probe;
         // Lookaheads produce non-decreasing cycles, but keep the queue sorted regardless.
         auto pos = std::upper_bound(queue.begin(), queue.end(), cycle, [](uint64_t c, const Prefetch &q) { return c < q.cycle_generated; });
         queue.insert(pos, p);

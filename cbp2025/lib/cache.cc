@@ -51,6 +51,7 @@ cache_t::cache_t(uint64_t size, uint64_t assoc, uint64_t blocksize, uint64_t lat
      C[i][j].lru = j;
          C[i][j].pf = false;
          C[i][j].pf_pc = 0;
+         C[i][j].pf_probe = false;
       }
    }
 
@@ -78,7 +79,7 @@ bool cache_t::is_hit(uint64_t cycle, uint64_t addr) const {
    return false;
 }
 
-uint64_t cache_t::access(uint64_t cycle, bool read, uint64_t addr, bool pf, uint64_t pf_pc) {
+uint64_t cache_t::access(uint64_t cycle, bool read, uint64_t addr, bool pf, uint64_t pf_pc, bool probe) {
    uint64_t avail;      // return value: cycle that requested block is available
    uint64_t tag = TAG(addr);
    uint64_t index = INDEX(addr);
@@ -111,11 +112,14 @@ uint64_t cache_t::access(uint64_t cycle, bool read, uint64_t addr, bool pf, uint
       if (track_pf) {
          if (pf) {
             pf_redundant++;
+            probe_redundant += probe;
          }
          else if (C[index][way].pf) {   // first demand use of a prefetched block
             pf_useful++;
             pf_late += (C[index][way].timestamp > (cycle + latency));
-            if (C[index][way].pf_pc) pf_feedback.emplace_back(C[index][way].pf_pc, true);
+            const block_t &line = C[index][way];
+            if (line.pf_pc || line.pf_probe)
+               pf_feedback.push_back({line.pf_pc, true, line.pf_probe});
             C[index][way].pf = false;
          }
       }
@@ -132,12 +136,23 @@ uint64_t cache_t::access(uint64_t cycle, bool read, uint64_t addr, bool pf, uint
       // TO DO: model writebacks (evictions of dirty blocks)
 
       // determine when the requested block will be available
-      avail = (next_level ? next_level->access((cycle + latency), read, addr, pf)
-                          : ((mem_bw ? mem_bw->reserve(cycle + latency) : (cycle + latency)) + MAIN_MEMORY_LATENCY));
+      const uint64_t request_cycle = cycle + latency;
+      if (next_level) {
+         avail = next_level->access(request_cycle, read, addr, pf, 0, probe);
+      } else {
+         const uint64_t start = mem_bw ? mem_bw->reserve(request_cycle) : request_cycle;
+         avail = start + MAIN_MEMORY_LATENCY;
+         if (probe) {
+            ++probe_mem_requests;
+            probe_mem_wait += start - request_cycle;
+         }
+      }
 
       if (track_pf && C[index][victim_way].valid && C[index][victim_way].pf) {   // evicting an untouched prefetch
          pf_useless++;
-         if (C[index][victim_way].pf_pc) pf_feedback.emplace_back(C[index][victim_way].pf_pc, false);
+         const block_t &victim = C[index][victim_way];
+         if (victim.pf_pc || victim.pf_probe)
+            pf_feedback.push_back({victim.pf_pc, false, victim.pf_probe});
       }
 
       // replace the victim block with the requested block
@@ -146,6 +161,7 @@ uint64_t cache_t::access(uint64_t cycle, bool read, uint64_t addr, bool pf, uint
       C[index][victim_way].timestamp = avail;
       C[index][victim_way].pf = pf;
       C[index][victim_way].pf_pc = pf ? pf_pc : 0;
+      C[index][victim_way].pf_probe = track_pf && probe;
       if (!(pf && pf_fill_lru))       // the victim was the LRU way, so skipping this leaves the block there
          update_lru(index, victim_way);  // make "victim_way" the MRU way
    }
@@ -177,5 +193,10 @@ void cache_t::stats() {
       printf("\tpf late       = %lu\n", pf_late);
       printf("\tpf useless    = %lu\n", pf_useless);
       printf("\tpf redundant  = %lu\n", pf_redundant);
+      printf("Retry L1 redundant :%lu\n", probe_redundant);
+   }
+   if (!next_level) {
+      printf("Retry memory requests :%lu\n", probe_mem_requests);
+      printf("Retry memory wait cycles :%lu\n", probe_mem_wait);
    }
 }

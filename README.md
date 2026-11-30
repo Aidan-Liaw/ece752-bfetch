@@ -15,6 +15,8 @@
 
 ## Setup
 
+For the tested native build, sample regression, resource measurements, and UW deployment pilot, see the [development guide](docs/development.md).
+
 The simulator needs Linux, g++, make and zlib. On Windows we build and run it in Docker.
 
 ```bash
@@ -46,6 +48,8 @@ python scripts/round1_summary.py results/round1/runs.csv results/round1/summary.
 Each trace runs three times: no prefetching (`-b -N`), stride prefetching (`-b`) and a perfect data cache (`-b -d -N`). `headroom` is how much faster the perfect data cache is than no prefetching, and `stride_capture` is the share of that headroom the stride prefetcher already gets. The full run takes about half an hour with 28 parallel jobs and can be restarted, since finished runs are skipped.
 
 ## Main experiment: B-Fetch with each lookahead predictor
+
+The [blocked-load retry report](docs/retry/README.md) documents the optional `-K probe=N` extension, its verification, and the trace selection behind the status report's 4% and 23% oracle gains.
 
 The core always uses perfect branch prediction, so only the predictor that drives B-Fetch's lookahead changes between runs. Every trace runs B-Fetch with the oracle, the tournament predictor, TAGE-SC-L (`cbp -B core`) and RUNLTS (`cbp_runlts -B core`), all with `-K brtc=4096,mht=2048,width=4`, plus RUNLTS without prefetching to measure its accuracy. The binaries are frozen in `bin/` so that source changes do not mix into a running batch.
 

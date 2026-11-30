@@ -38,6 +38,13 @@ SCALARS = {
 }
 CACHE_FIELDS = (('accesses', 'acc'), ('misses', 'miss'), ('pf accesses', 'pf_acc'), ('pf misses', 'pf_miss'),
                 ('pf useful', 'pf_useful'), ('pf late', 'pf_late'), ('pf useless', 'pf_useless'), ('pf redundant', 'pf_redundant'))
+RETRY_FIELDS = (
+    'blocked candidates', 'opportunities', 'eligible', 'recent duplicates',
+    'queue duplicates', 'queue full', 'queued', 'issued', 'expired', 'LDST putbacks',
+    'useful', 'unused evictions', 'L1 redundant', 'memory requests', 'memory wait cycles',
+    'score increases', 'score decreases', 'blocked to allowed', 'allowed to blocked',
+    'recovered PCs', 'recovered PCs later allowed',
+)
 
 
 def parse(text):
@@ -45,6 +52,11 @@ def parse(text):
     for key, pattern in SCALARS.items():
         m = re.search(pattern, text, re.M)
         row[key] = m.group(1) if m else ''
+    # Archived binaries did not print the retry breakdown. Keep missing values
+    # empty so merging old and new logs cannot turn missing data into zeros.
+    retry = dict(re.findall(r'^Retry ([^:\n]+) :(\d+)$', text, re.M))
+    for field in RETRY_FIELDS:
+        row['retry_' + field.lower().replace(' ', '_')] = retry.get(field, '')
     m = re.search(r'^CondDirect\s+(\d+)\s+(\d+)', text, re.M)
     row['cond_br'], row['cond_misp'] = m.groups() if m else ('', '')
     # Measurement sections look like "L1$:" followed by tab-indented "accesses   = N" lines.

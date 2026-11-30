@@ -62,6 +62,12 @@ public:
     }
 };
 
+struct PrefetchFeedback {
+    uint64_t pc;
+    bool useful;
+    bool probe;     // provenance of the fill, consumed only by measurement
+};
+
 struct block_t {
     bool valid;
     //bool dirty;   // TO DO
@@ -69,6 +75,7 @@ struct block_t {
     uint64_t timestamp;
     uint64_t lru;
     bool pf;        // brought in by a prefetch and not yet touched by a demand access
+    bool pf_probe;  // original fill provenance, unaffected by redundant prefetch hits
     uint64_t pf_pc; // load the prefetch was made for (0 if unknown)
 };
 
@@ -96,9 +103,9 @@ private:
 
     // measurements
     uint64_t accesses;
-    uint64_t pf_accesses;
+    uint64_t pf_accesses = 0;
     uint64_t misses;
-    uint64_t pf_misses;
+    uint64_t pf_misses = 0;
 
     // Insert blocks brought in by prefetches at the LRU position instead of MRU, so an unused
     // prefetch is the next victim in its set and displaces less useful data.
@@ -111,18 +118,19 @@ private:
     uint64_t pf_useless = 0;    // prefetched block evicted untouched
     uint64_t pf_redundant = 0;  // prefetch for a block that was already present
     uint64_t demand_lat_sum = 0;  // sum over demand accesses of (cycle the block is available - access cycle)
-    std::vector<std::pair<uint64_t, bool>> pf_feedback;   // (load pc, useful) events for B-Fetch's filter
+    std::vector<PrefetchFeedback> pf_feedback;
+    uint64_t probe_redundant = 0, probe_mem_requests = 0, probe_mem_wait = 0;
 
     void update_lru(uint64_t index, uint64_t mru_way);
 
 public:
     cache_t(uint64_t size, uint64_t assoc, uint64_t blocksize, uint64_t latency, cache_t *next_level);
     ~cache_t();
-    uint64_t access(uint64_t cycle, bool read, uint64_t addr, bool pf = false, uint64_t pf_pc = 0);
+    uint64_t access(uint64_t cycle, bool read, uint64_t addr, bool pf = false, uint64_t pf_pc = 0, bool probe = false);
     bool is_hit(uint64_t cycle, uint64_t addr) const;
     void stats();
     void enable_pf_tracking() { track_pf = true; }
     void set_mem_bandwidth(mem_bandwidth_t *bw) { mem_bw = bw; }
     void set_pf_fill_lru(bool lru) { pf_fill_lru = lru; }
-    std::vector<std::pair<uint64_t, bool>> take_pf_feedback() { std::vector<std::pair<uint64_t, bool>> f; f.swap(pf_feedback); return f; }
+    std::vector<PrefetchFeedback> take_pf_feedback() { std::vector<PrefetchFeedback> f; f.swap(pf_feedback); return f; }
 };

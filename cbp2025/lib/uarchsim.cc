@@ -430,7 +430,7 @@ void uarchsim_t::drain_prefetches(PF &pf)
 
          if(cycle_pf_exec != MAX_CYCLE)
          {
-            L1.access(cycle_pf_exec, true, p.address, true, p.pc);
+            L1.access(cycle_pf_exec, true, p.address, true, p.pc, p.probe);
             ++stat_pfs_issued_to_mem;
             issued = true;
             break;
@@ -657,7 +657,7 @@ void uarchsim_t::step(db_t *inst)
    {
       drain_prefetches(bfetch);
       for (const auto &f : L1.take_pf_feedback())
-         bfetch.filter_feedback(f.first, f.second);
+         bfetch.filter_feedback(f.pc, f.useful, f.probe);
    }
 
    // Update the instruction count and simulation cycle (max. completion cycle among all scheduled instructions).

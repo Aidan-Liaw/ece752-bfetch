@@ -27,6 +27,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <inttypes.h>
 #include <assert.h>
 #include <string.h>
+#include <charconv>
 #include "cbp.h"
 #include "trace_reader.h"
 #include "fifo.h"
@@ -139,7 +140,17 @@ int parseargs(int argc, char ** argv)
            else if (key == "filter") BFETCH_FILTER = (val != 0);
            else if (key == "filterinit") BFETCH_FILTER_INIT = val;
            else if (key == "filterthr") BFETCH_FILTER_THRESHOLD = val;
-           else if (key == "probe") BFETCH_PROBE_PERIOD = val;
+           else if (key == "probe")
+           {
+              const char *last = kv.data() + kv.size();
+              const char *first = eq == std::string::npos ? last : kv.data() + eq + 1;
+              const auto result = std::from_chars(first, last, BFETCH_PROBE_PERIOD);
+              if (result.ec != std::errc{} || result.ptr != last)
+              {
+                 fprintf(stderr, "Invalid B-Fetch probe interval '%s' (expected unsigned decimal, 0 disables retries).\n", kv.c_str());
+                 exit(EXIT_FAILURE);
+              }
+           }
            else if (key == "shadow") BFETCH_SHADOW = val;
            else if (key == "l1pflru") PF_FILL_LRU_L1 = (val != 0);
            else if (key == "llcpflru") PF_FILL_LRU_LLC = (val != 0);

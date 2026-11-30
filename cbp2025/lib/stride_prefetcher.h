@@ -115,6 +115,7 @@ struct Prefetch
     uint64_t address = 0xdeadbeef;
     uint64_t cycle_generated = ~0lu;
     uint64_t pc = 0;   // load the prefetch was made for; B-Fetch's per-load filter learns from it, 0 for stride
+    bool probe = false; // provenance for measurements; never changes issue priority
     //CacheLevel level;
 };
 
