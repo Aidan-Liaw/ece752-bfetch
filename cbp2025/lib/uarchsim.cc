@@ -44,7 +44,7 @@ uarchsim_t::uarchsim_t()
       ,L2(L2_SIZE, L2_ASSOC, L2_BLOCKSIZE, L2_LATENCY, &L3)
       ,L1(L1_SIZE, L1_ASSOC, L1_BLOCKSIZE, L1_LATENCY, &L2)
       ,BP()
-      ,IC(IC_SIZE, IC_ASSOC, IC_BLOCKSIZE, 0, &L2) 
+      ,IC(IC_SIZE, IC_ASSOC, IC_BLOCKSIZE, 0, FETCH_MODEL_ICACHE ? &L2 : nullptr)
 {
    assert(WINDOW_SIZE != 0);
    //assert(FETCH_WIDTH);
@@ -304,8 +304,8 @@ void uarchsim_t::address_ready(const Op &op)
             completions[std::max(when, op->issued + 2)].push_back(op);
       };
       const bool train = PREFETCHER_ENABLE && addr == i.addr;
-      auto lookup = [this, pc=i.pc, addr, train](bool hit) {
-         if (train) prefetcher.train({pc >> 2, addr, 0, hit});
+      auto lookup = [this, pc=i.pc, addr, bytes, train](bool hit) {
+         if (train) prefetcher.train({pc >> 2, addr, bytes, !hit});
       };
       if (!PERFECT_CACHE) {
          L1.request(cycle, addr, needs_data ? CacheAccess::Load : CacheAccess::ForwardedLoad,
@@ -433,8 +433,7 @@ void uarchsim_t::next_cycle()
       observe("DECODE", op->seq);
       notify_instr_decode(op->seq, op->piece, op->inst.pc, op->info.dec_info, cycle);
       if (op->trace_context) {
-         bfetch.on_branch_decode(*op->trace_context, cycle);
-         op->trace_context.reset();
+         bfetch.on_branch_decode(std::move(op->trace_context), cycle);
       }
    }
    issue_demands();
@@ -451,8 +450,8 @@ void uarchsim_t::finish()
 
 #define KILOBYTE    (1<<10)
 #define MEGABYTE    (1<<20)
-#define SCALED_SIZE(size)   ((size/KILOBYTE >= KILOBYTE) ? (size/MEGABYTE) : (size/KILOBYTE))
-#define SCALED_UNIT(size)   ((size/KILOBYTE >= KILOBYTE) ? "MB" : "KB")
+#define SCALED_SIZE(size)   ((size) >= MEGABYTE ? (size)/MEGABYTE : ((size) >= KILOBYTE ? (size)/KILOBYTE : (size)))
+#define SCALED_UNIT(size)   ((size) >= MEGABYTE ? "MB" : ((size) >= KILOBYTE ? "KB" : "B"))
 
 
 void uarchsim_t::output() 
@@ -470,6 +469,7 @@ void uarchsim_t::output()
    //printf("VP_ENABLE = %d\n", (VP_ENABLE ? 1 : 0));
    //printf("VP_PERFECT = %s\n", (VP_ENABLE ? (VP_PERFECT ? "1" : "0") : "n/a"));
    //printf("VP_TRACK = %s\n", (VP_ENABLE ? get_track_name(VP_TRACK) : "n/a"));
+   printf("EPOCH_SIZE_INSTS = %lu\n", EPOCH_SIZE_INSTS);
    printf("WINDOW_SIZE = %lu\n", WINDOW_SIZE);
    printf("FETCH_WIDTH = %lu\n", FETCH_WIDTH);
    printf("FETCH_NUM_BRANCH = %lu\n", FETCH_NUM_BRANCH);

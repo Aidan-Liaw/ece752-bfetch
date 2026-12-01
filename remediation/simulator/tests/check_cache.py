@@ -37,6 +37,7 @@ def execute(binary, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cxx", default=os.environ.get("CXX", "g++"))
+    parser.add_argument("--trace", type=Path, help="save passive internal event stream of three directed cases")
     parser.add_argument("--quick", action="store_true", help="skip semantic mutants and sanitizers")
     args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -56,6 +57,14 @@ def main():
         assert execute(d / "corrected") == clean
         print("corrected standalone executable SHA256", hashlib.sha256((d / "corrected").read_bytes()).hexdigest())
         print(clean, end="", flush=True)
+        # Same binary and inputs; stderr tracing may never influence tag or confidence decisions.
+        unlogged = run([d / "corrected", "--timelines"], check=True)
+        logged = subprocess.run([d / "corrected", "--timelines"], cwd=ROOT, capture_output=True,
+                                text=True, check=True, env=dict(os.environ, SIM_CACHE_LOG="1"))
+        assert logged.stdout == unlogged.stdout and "C MERGE " in logged.stderr and "C TOUCH " in logged.stderr
+        if args.trace:
+            args.trace.write_text(logged.stderr)
+        print("PASS logged/unlogged directed timelines: byte-identical stdout", flush=True)
         if args.quick:
             return
         compile_binary(LIB, CASE, d / "san", args.cxx, ["-O1", "-g", "-fno-omit-frame-pointer",
@@ -73,6 +82,8 @@ def main():
             "ignore LRU insertion": ("insert_lru ? assoc - 1 : 0", "insert_lru ? 0 : 0"),
             "install future tag": ("if (lines[i].valid && lines[i].block == block) return true;",
                                    "if (pending.count(block) || (lines[i].valid && lines[i].block == block)) return true;"),
+            "shallow lookup before lower hit": ("events->add(decision, level, priority,",
+                                                "events->add(decision, 100 - level, priority,"),
             "train SQ as cache-data": ("if (req.kind == CacheAccess::Load && !owner.data_claimed)",
                                       "if (req.kind != CacheAccess::Store && !owner.data_claimed)"),
             "discard probe provenance": ("record_feedback(owner, true, cycle, req.kind);",

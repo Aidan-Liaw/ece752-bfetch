@@ -127,6 +127,35 @@ void sources() {
     }
 }
 
+void simultaneous() {
+    MAIN_MEMORY_LATENCY = 5;
+    // Two fills in one direct-mapped set, same return cycle. Both transactions
+    // return to their own waiters, and the second fill replaces the first.
+    cache_t l1(64, 1, 64, 1, nullptr);
+    l1.enable_pf_tracking();
+    std::vector<std::pair<int, uint64_t>> completions;
+    l1.request(0, A, K::BFetch, 7, true, [&](auto t) { completions.emplace_back(7, t); });
+    l1.request(0, B, K::BFetch, 8, false, [&](auto t) { completions.emplace_back(8, t); });
+    l1.request(5, B, K::Load);
+    l1.advance(6);
+    assert((completions == std::vector<std::pair<int, uint64_t>>{{7, 6}, {8, 6}}));
+    assert(l1.is_resident(B) && !l1.is_resident(A));
+    const auto f = l1.take_pf_feedback();
+    assert(f.size() == 2 && f[0].pc == 7 && !f[0].useful && f[1].pc == 8 && f[1].useful);
+    assert(f[0].cycle == 6 && f[1].cycle == 6 && l1.counts().data_timely == 1);
+
+    // A deeper resident hit returns a fill at the *same* cycle as an L1 lookup.
+    // The prequeued shallower lookup has an older enqueue serial.
+    cache_t llc(64, 1, 64, 3, nullptr), upper(64, 1, 64, 1, &llc);
+    upper.enable_pf_tracking();
+    llc.request(0, A, K::Load);
+    upper.request(23, A, K::Load);
+    upper.request(20, A, K::BFetch, owner, true);
+    upper.advance(24);
+    assert(upper.counts().probe_data_timely == 1 && upper.counts().pf_late == 0);
+    assert(upper.is_resident(A));
+}
+
 void hierarchy() {
     MAIN_MEMORY_LATENCY = 10;
     mem_bandwidth_t bus(20);
@@ -258,8 +287,12 @@ void differential(unsigned seed, bool lru) {
 }
 }
 
-int main() {
-    order(); replacement(); sources(); hierarchy();
+int main(int argc, char **argv) {
+    if (argc == 2 && std::string(argv[1]) == "--timelines") {
+        order(); hierarchy(); simultaneous();
+        return 0;
+    }
+    order(); replacement(); sources(); hierarchy(); simultaneous();
     for (unsigned seed = 0; seed < 64; ++seed) {
         differential(seed, false);
         differential(seed, true);

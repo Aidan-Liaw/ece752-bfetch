@@ -1,0 +1,44 @@
+# B-Fetch timing and ownership
+
+The original walk evaluated an entire future pipeline when the initiating branch was encountered on the host. Even a chronological cache would then leave the filter, duplicate state and queue evaluated before their generation timestamps. The original audit identifies 26 affected oracle decisions on the integer sample and 58 on the single-owner test. [Audit and diagnostic patches](../../audit/timing/README.md) · [Single-owner test](../../audit/simulation/README.md) · [Starting implementation, lines 574–725](https://github.com/Aidan-Liaw/ece752-bfetch/blob/0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb/cbp2025/lib/bfetch.h#L574)
+
+## Event contract
+
+A decode observation captures the ARF for commit-order MHT learning. An idle engine begins a walk, copies the speculative branch history through the existing predictor interface, and visits at most the configured number of branches in that cycle. A continued walk occupies its engine for each cycle that it examines branches, including its final failed lookup. Each group reads the then-visible direction, confidence and target tables and forwards the walk-local history within that group. The core sends outcome training at resolution. The engine uses trace successors only in oracle mode and for diagnostic classifications. A missing trace suffix on a non-oracle walk gives an unknown truth classification. One group may finish finding blocks while the preceding groups are still in the lookup and calculate stages.
+
+For a block found in cycle F, MHT and ARF lookup run at F+1 and latch address inputs, owner and spatial bits. At F+2 calculate/admission observes all feedback made visible by the core before that cycle's B-Fetch tick. Simultaneous candidates are processed in path order, MHT slot order, primary first, then increasing distance with the positive neighbor before the negative neighbor. Each candidate sees earlier admissions to the same cycle's queue and the shared phase. Issue arbitration follows these operations. Existing same-cycle queue entries occupy capacity during admission even if the following arbitration could free one. Each branch resolution, completion, retirement and feedback update must run in its declared core phase before the relevant stage. A delayed callback cannot repair a speculative future tag lookup. [Cache causality witness](../../audit/cache/README.md)
+
+The trace copy travels with the in-flight walk solely for oracle direction/target selection and measurements. Hardware has no such trace queue. Real predictors require an isolated speculative history and real-port reads at the modeled stages. Predictor-internal isolation and initialization belong to Task 3B. Further physical resource and retention assumptions are described below.
+
+## Admission, expiry and feedback ownership
+
+The period is a global count of blocked primary and spatial candidates across PCs. Eligibility consumes its turn even on a duplicate, a full queue or an expired LDST attempt. A global period can starve a particular PC. Three untagged counter banks retain their intentional aliasing, and saturating feedback from a different owner can change another PC's classifier. The recorded recovery belongs to the captured representative PC whose own probe caused the crossing. A later ordinary gate pass is counted before duplicate/capacity checks. The cache carries the original representative PC on the allocating request independently of subsequent MHT contents. A redundant B-Fetch request neither replaces its owner nor creates additional feedback. Known owner zero is now distinguishable from a stride request. [Historical audit classifications](../../audit/retry/README.md) · [Original sampler and counters](https://github.com/Aidan-Liaw/ece752-bfetch/blob/0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb/cbp2025/lib/bfetch.h#L244)
+
+The B-Fetch FIFO retains the configured 100-entry design. The recent ring still counts 64 successful enqueues. Each entry has a valid state, so cold address zero is eligible. A failed grant that is put back retains both identity and age. Once its inclusive 32-cycle issue deadline expires, cancellation removes its suppressing recent entry if present. Multiple quiet cycles never age a *successfully issued* address out of the recent ring. This preserves the checkpoint's enqueue-distance policy for real traffic. The audit's earlier 1,024 suppressed retries to an unissued address can now make a fresh attempt immediately after cancellation. [Original queue and recent filter](https://github.com/Aidan-Liaw/ece752-bfetch/blob/0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb/cbp2025/lib/bfetch.h#L273)
+
+Stride retains its age-8 window, address tie-break for simultaneously generated requests and lookup at fetch. A putback now reverses the attempted issue count. A full queue rejects the newest candidate with a separate counter. The original header defined a capacity of 32 but omitted the check. RPT lookup checks validity before comparing the PC, including the old sentinel value. Both predictors' queue occupancies are printed at the retirement boundary. The B-Fetch report also prints the number of pending block lookups, pending calculated candidates, whether a walk remains active, and how many queued entries are probes. Each is a distinct pipeline occupancy at reporting time. [Starting stride implementation](https://github.com/Aidan-Liaw/ece752-bfetch/blob/0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb/cbp2025/lib/stride_prefetcher.h#L56)
+
+### Register history and hardware implications
+
+The audit's loss after 32 younger unready writes reproduced an implementation limit in the old finite history. It does not imply a physical ARF must store 32 versions per register or lose an older ready value. With chronological writeback, pending younger instructions reside in the core window and have no insertion path to the ARF. Each architectural integer register retains its youngest completed sequence and value, rejects older completions and reads only after completion. Branch snapshots keep the later commit-time base stable. B-Fetch offset, loop delta, and generation operate modulo the 64-bit address range. [Original ARF witness](../../audit/hardware/arf.cc) · [Extreme address witness](../../audit/retry/engine.cc)
+
+The corrected datapath requires interstage storage for the selected MHT record data and origin, enough read/update ports to execute the configured width, deterministic forwarding between same-cycle feedback and gate reads, and support for many admission attempts on one FIFO in a cycle. The unrolled design may encounter up to 11 candidate addresses for each of three records in each visited block. A smaller physical issue bandwidth or queue-write bandwidth can change expiry and retry trajectories. No timing closure or area is implied. The cache and core retain their own structural approximations. [Independent resource bounds](../../audit/hardware/README.md) · [Driver contract](ordering.md)
+
+### Regression and negative controls
+
+From the repository root run:
+
+```sh
+python3 remediation/simulator/tests/check_bfetch_pipeline.py --mutations
+python3 tests/check_retry.py
+```
+
+The first command compiles a fresh isolated component fixture with ASan, leak detection and UBSan. An independent absolute-cycle calendar schedules discovery, next-cycle MHT lookup, next-cycle admission, ordered feedback and constrained issue. Its recent-address oracle keeps enqueue serial numbers in a map; the production implementation uses a circular array. Six seeded runs cover 179,544 cycles at periods 0, 1 and 64. The oracle checks the actual FIFO identities, filter outcomes, issues, expiry, direct crossings and residual state on every cycle. Separate controls exercise exact triple aliasing, trace suffix truncation and mismatch on a non-oracle walk, width one/two, a newly visible target between groups, a same-cycle feedback boundary, PC and address zero, MHT replacement between lookup and gate, and a reissue after cancellation. Cold/quiet boundary and port-contention controls are constructed states. They measure reachable behavior without estimating its workload frequency.
+
+Four disposable mutations restore premature gate evaluation, skip PC zero, retain canceled duplicates, and evaluate multiple width-one groups at once. The driver requires the intended assertion to reject each mutant. The legacy lifecycle fixture now advances the actual stages. Its cache component submissions and inspections use the chronological cache API. [Independent test and controls](tests/bfetch_pipeline.cc) · [Raw results](evidence/bfetch-pipeline.txt) · [End-to-end decision replay](event-verification.md)
+
+To inspect the exact patch from the verified checkpoint in a published checkout, run:
+
+```sh
+git diff 0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb..HEAD -- cbp2025/lib/bfetch.h cbp2025/lib/stride_prefetcher.h tests/retry.cc
+```

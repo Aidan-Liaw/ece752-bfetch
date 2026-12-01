@@ -83,8 +83,8 @@ bool get_cond_dir_prediction(uint64_t seq_no, uint8_t piece, uint64_t pc, const 
 // spec_update(uint64_t seq_no, uint8_t piece, uint64_t pc, InstClass inst_class, const bool resolve_dir, const bool pred_dir, const uint64_t next_pc)
 // 
 // This function is called by the simulator for updating the history vectors and any state that needs to be updated speculatively.
-// The function is called for all the branches (not just conditional branches). To faciliate accurate history updates, spec_update is called right
-// after a prediction is made.
+// The chronological core calls this for the resolved branch prefix in program order.
+// A younger fetch or lookahead may have looked up a different branch since prediction.
 // input values are unique identifying ids(seq_no, piece), PC of the instruction, instruction class, predicted/resolve direction and the next_pc 
 //
 void spec_update(uint64_t seq_no, uint8_t piece, uint64_t pc, InstClass inst_class, const bool resolve_dir, const bool pred_dir, const uint64_t next_pc)
@@ -117,6 +117,10 @@ void spec_update(uint64_t seq_no, uint8_t piece, uint64_t pc, InstClass inst_cla
 
     if(inst_class == InstClass::condBranchInstClass)
     {
+        // HistoryUpdate consumes loop-hit scratch from the most recent lookup.
+        // Recompute it for this PC and the history being advanced. This lookup
+        // leaves per-instruction prediction checkpoints and the active walk intact.
+        cbp2016_tage_sc_l.lookahead_predict(pc, cbp2016_tage_sc_l.active_hist);
         cbp2016_tage_sc_l.history_update(seq_no, piece, pc, br_type, pred_dir, resolve_dir, next_pc);
         cond_predictor_impl.history_update(seq_no, piece, pc, resolve_dir, next_pc);
     }

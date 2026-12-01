@@ -113,10 +113,12 @@ private:
     std::vector<Line> lines;
     std::unordered_map<uint64_t, Pending> pending;
     mem_bandwidth_t *mem_bw = nullptr;
-    bool pf_fill_lru = false, track_pf = false;
+    bool pf_fill_lru = false, track_pf = false, log_events = false;
     Counts count;
     std::vector<PrefetchFeedback> feedback;
 
+    void trace(const char *event, uint64_t cycle, const Request &incoming,
+               const Request &owner, uint64_t service_cycle = 0) const;
     size_t set_begin(uint64_t block) const;
     void set_rank(size_t begin, size_t way, size_t rank);
     void tag_lookup(uint64_t cycle, Request req, Ready ready, Lookup lookup);

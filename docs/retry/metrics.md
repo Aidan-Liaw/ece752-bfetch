@@ -1,5 +1,7 @@
 # Reading the probe counters
 
+This table records the historical checkpoint contract. The corrected simulator reports terminal queue occupancy, cache-resolved and pending outcomes, data-consuming loads, and timely use separately. A B-Fetch owner at PC zero trains its own banks. [Corrected B-Fetch contract](../../remediation/simulator/bfetch.md) · [Cache and reporting contract](../../remediation/simulator/cache.md)
+
 The simulator prints a cumulative B-Fetch section at the end of the trace. Raw counters count events unless labeled PCs or cycles. `scripts/parse_logs.py` maps each `Retry` line to a `retry_` CSV column. A blank field in an archived log means that binary did not report the metric. Keep blanks distinct from measured zeros.
 
 | Log label following `Retry` | What increments it | Useful denominator |

@@ -161,6 +161,8 @@ public:
             ((c.predictor == LookaheadPredictor::Core || c.shadow) && !core_lookahead) ||
             (c.shadow && c.predictor != LookaheadPredictor::Oracle))
             throw std::invalid_argument("invalid B-Fetch configuration");
+        if (c.shadow && !core_lookahead->supports_isolated_observation())
+            throw std::invalid_argument("shadow scoring requires an observer-isolated predictor adapter");
         mode = c.predictor;
         conf_threshold = c.conf_threshold;
         depth_limit = c.max_depth;
@@ -217,8 +219,18 @@ public:
     // A branch reaches decode at `decode_cycle`. recs[0] is this branch, recs[1..] the true
     // branches after it. Starts a lookahead if the engine is idle. Call before the branch
     // predictors are updated with this branch.
+    using TraceContext = std::shared_ptr<const std::deque<BranchRecord>>;
+
     void on_branch_decode(const std::deque<BranchRecord> &recs, uint64_t decode_cycle)
     {
+        const size_t count = std::min(recs.size(), static_cast<size_t>(std::max(depth_limit, 1)));
+        on_branch_decode(std::make_shared<const std::deque<BranchRecord>>(
+                             recs.begin(), recs.begin() + count), decode_cycle);
+    }
+
+    void on_branch_decode(TraceContext recs, uint64_t decode_cycle)
+    {
+        if (!recs || recs->empty()) throw std::invalid_argument("missing B-Fetch initiating branch");
         // The paper reads RegVal into the MHT from the ARF as the branch goes by. Offsets learned
         // against that value absorb how far the ARF lags behind fetch, and the lookahead reads
         // the same lagging ARF, so the lag cancels out.
@@ -227,7 +239,7 @@ public:
         decode_snaps.push_back(s);
 
         if (!walk && decode_cycle >= engine_free_cycle)
-            start_walk(recs, decode_cycle);
+            start_walk(std::move(recs), decode_cycle);
         else
             ++stat_engine_busy;
     }
@@ -482,7 +494,7 @@ private:
     using TruthLoads = std::vector<std::pair<uint64_t, uint64_t>>;
     using TruthView = std::shared_ptr<const TruthLoads>;
     struct Walk {
-        std::shared_ptr<const std::deque<BranchRecord>> truth;
+        TraceContext truth;
         uint64_t next_cycle, ghist, pc;
         bool cond, indirect;
         bool on_path = true;
@@ -700,15 +712,12 @@ private:
         }
     }
 
-    void start_walk(const std::deque<BranchRecord> &recs, uint64_t cycle)
+    void start_walk(TraceContext truth, uint64_t cycle)
     {
-        assert(!recs.empty());
         ++stat_lookaheads;
         if (mode == LookaheadPredictor::Core || shadow) core->begin();
-        const auto count = std::min(recs.size(), static_cast<size_t>(depth_limit));
-        auto truth = std::make_shared<std::deque<BranchRecord>>(recs.begin(), recs.begin() + count);
-        walk.emplace(Walk{std::move(truth), cycle, ghist, recs.front().pc,
-                          recs.front().cond, recs.front().indirect});
+        const auto &first = truth->front();
+        walk.emplace(Walk{std::move(truth), cycle, ghist, first.pc, first.cond, first.indirect});
         advance_walk(cycle);
     }
 

@@ -204,7 +204,12 @@ int main(int argc, char ** argv)
   TraceReader reader(argv[i]);
 
   // Need to create simulator after parsing arguments (for global parameters).
-  sim = new uarchsim_t;
+  try {
+     sim = new uarchsim_t;
+  } catch (const std::exception &error) {
+     fprintf(stderr, "Simulator configuration: %s\n", error.what());
+     return EXIT_FAILURE;
+  }
  
   // Get to next (optional) argument after trace filename.
   i++;

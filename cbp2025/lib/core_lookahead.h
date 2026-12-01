@@ -7,6 +7,9 @@
 
 struct CoreLookahead
 {
+    // Observer-only scoring requires private RNG, histories and scratch.
+    // A predictor adapter opts in after its isolation tests pass.
+    virtual bool supports_isolated_observation() const { return false; }
     virtual void begin() = 0;
     virtual bool predict(uint64_t pc) = 0;
     virtual void push(uint64_t pc, bool cond, bool indirect, bool taken, uint64_t target) = 0;

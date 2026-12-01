@@ -27,6 +27,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <queue>
 #include <stdexcept>
 #include <tuple>
@@ -93,9 +94,20 @@ cache_t::cache_t(uint64_t size, uint64_t ways, uint64_t bytes, uint64_t search, 
     if (!power_of_two(bytes) || !ways || size % bytes || size / bytes % ways ||
         !power_of_two(size / bytes / ways) || (next && next->blocksize < bytes))
         throw std::invalid_argument("invalid cache geometry");
+    log_events = std::getenv("SIM_CACHE_LOG") != nullptr;
     set_count = size / bytes / ways;
     lines.resize(size / bytes);
     for (size_t i = 0; i < lines.size(); ++i) lines[i].rank = i % assoc;
+}
+
+void cache_t::trace(const char *event, uint64_t cycle, const Request &incoming,
+                    const Request &owner, uint64_t service_cycle) const {
+    if (!log_events) return;
+    static const char *names[] = {"IF", "LOAD", "SQ", "STORE", "STRIDE", "BF"};
+    fprintf(stderr, "C %s %lu %u %lu %s %lu %lu %lu %d %s %lu %lu %d %lu\n",
+            event, cycle, level, blocksize, names[static_cast<unsigned>(incoming.kind)], incoming.cycle,
+            incoming.address, incoming.pc, incoming.probe, names[static_cast<unsigned>(owner.kind)],
+            owner.cycle, owner.pc, owner.probe, service_cycle);
 }
 
 size_t cache_t::set_begin(uint64_t block) const { return (block & (set_count - 1)) * assoc; }
@@ -124,10 +136,12 @@ void cache_t::request(uint64_t cycle, uint64_t address, CacheAccess kind, uint64
     if (probe && kind != CacheAccess::BFetch) throw std::invalid_argument("probe requires B-Fetch source");
     const auto decision = after(cycle, latency);
     const unsigned priority = kind == CacheAccess::BFetch ? 2 : kind == CacheAccess::Stride ? 1 : 0;
+    Request req{cycle, address, kind, pc, probe};
+    trace("SUBMIT", cycle, req, req);
     ++count.pending_lookups;
     count.probe_pending_lookups += probe;
     events->add(decision, level, priority,
-        [this, decision, req = Request{cycle, address, kind, pc, probe},
+        [this, decision, req,
          ready = std::move(ready), lookup = std::move(lookup)]() mutable {
             tag_lookup(decision, req, std::move(ready), std::move(lookup));
         });
@@ -162,6 +176,7 @@ void cache_t::observe(Owner &owner, const Request &req, uint64_t cycle, bool res
             ++count.first_load;
             count.probe_first_load += probe;
         }
+        trace("TOUCH", cycle, req, owner.first);
         record_feedback(owner, true, cycle, req.kind);
     }
     if (req.kind == CacheAccess::Load && !owner.data_claimed) {
@@ -185,6 +200,7 @@ void cache_t::tag_lookup(uint64_t cycle, Request req, Ready ready, Lookup lookup
     for (size_t way = begin; way < begin + assoc; ++way) {
         auto &line = lines[way];
         if (!line.valid || line.block != block) continue;
+        trace("HIT", cycle, req, line.owner.first);
         observe(line.owner, req, cycle, true);
         set_rank(begin, way, 0);
         if (!pf) {
@@ -200,11 +216,13 @@ void cache_t::tag_lookup(uint64_t cycle, Request req, Ready ready, Lookup lookup
     auto &miss = it->second;
     if (first) {
         miss.owner.first = req;
+        trace("ALLOC", cycle, req, req);
         count.misses += !pf;
         count.pf_misses += pf;
     } else {
         count.merges += !pf;
         count.pf_merges += pf;
+        trace("MERGE", cycle, req, miss.owner.first);
         miss.merged_demand |= !pf;
         observe(miss.owner, req, cycle, false);
     }
@@ -229,6 +247,7 @@ void cache_t::tag_lookup(uint64_t cycle, Request req, Ready ready, Lookup lookup
         next_level->request(cycle, req.address, req.kind, req.pc, req.probe, std::move(returned));
     } else {
         const auto start = mem_bw ? mem_bw->reserve(cycle) : cycle;
+        trace("MEM", cycle, req, req, start);
         count.probe_mem_requests += req.probe;
         if (req.probe) count.probe_mem_wait += start - cycle;
         returned(after(start, MAIN_MEMORY_LATENCY));
@@ -246,7 +265,10 @@ void cache_t::fill(uint64_t cycle, uint64_t block) {
         if (lines[way].rank > lines[victim].rank) victim = way;
     }
     auto &line = lines[victim];
+    if (line.valid) trace("EVICT", cycle, miss.owner.first, line.owner.first);
+    trace("FILL", cycle, miss.owner.first, miss.owner.first);
     if (track_pf && line.valid && is_prefetch(line.owner.first.kind) && !line.owner.touched) {
+        trace("UNUSED", cycle, miss.owner.first, line.owner.first);
         ++count.pf_useless;
         record_feedback(line.owner, false, cycle, miss.owner.first.kind);
     }
