@@ -26,7 +26,7 @@ def build_revision(repo, revision, predictor, assets, out, tool_path):
     prefix = "predictors/runlts/" if predictor == "runlts" else ""
     objects = [prefix + x + ".o" for x in ("cond_branch_predictor_interface", "my_cond_branch_predictor")]
     compile_argv = ["make", "--no-print-directory", "CC=g++", "DEBUG=0", "-j1", *objects, "lib"]
-    link_argv = ["g++", "-static", "-Wl,-t", "-o", "simulator", *objects, "lib/libcbp.a", "-lz"]
+    link_argv = ["g++", "-static", "-Wl,-t", "-o", "simulator", *objects, "lib/libcbp.a", "-lz", "-lcrypto"]
     with tempfile.TemporaryDirectory(prefix="campaign-build-") as tmp:
         base = Path(tmp)
         archive = base / "src.tar"
@@ -51,7 +51,8 @@ def build_revision(repo, revision, predictor, assets, out, tool_path):
             if path.is_absolute() and path.is_file():
                 key = str(path.resolve())
                 deps[key] = sha256_file(path)
-        require(any(k.endswith("/libz.a") for k in deps) and any(k.endswith("/libc.a") for k in deps),
+        require(any(k.endswith("/libz.a") for k in deps) and any(k.endswith("/libc.a") for k in deps)
+                and any(k.endswith("/libcrypto.a") for k in deps),
                 "linker did not identify expected static archives")
         # Capture header/tool provenance for rebuilds. Archive every evidence blob by digest.
         deps["source_archive_sha256"] = sha256_file(archive)

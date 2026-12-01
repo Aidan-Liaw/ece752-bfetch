@@ -80,7 +80,7 @@ def streams(root, run, imported):
     report = read(raw[0])
     trace = run["trace"]
     total = trace["instructions"]
-    require(report["schema"] == "bfetch-report-v1" and report["purpose"] == "transport"
+    require(report["schema"] == "bfetch-report-v2" and report["purpose"] == "transport"
             and report["run_id"] == rid and report["argv"] == ARGV and report["trace"] == trace
             and report["binary_sha256"] == run["build"]["sha256"]
             and canonical(report["effective"]) == canonical(run["effective"])
@@ -99,7 +99,7 @@ def main():
     args = parser.parse_args()
     plan = read(args.plan.read_bytes())
     m = plan["matrix"]
-    require(plan["schema"] == "bfetch-plan-v1" and id_without(plan, "campaign_id") == plan["campaign_id"]
+    require(plan["schema"] == "bfetch-plan-v2" and id_without(plan, "campaign_id") == plan["campaign_id"]
             and m["population"] == "samples" and m["purpose"] == "transport", "demo plan identity")
     traces = []
     for name, (count, size, sha) in SAMPLES.items():

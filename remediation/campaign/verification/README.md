@@ -1,5 +1,7 @@
 # Verification record and readiness
 
+The integrated v2 contract, approval procedure, operating commands and protocol amendments are in [Task 4](../../integration/campaign.md). Run the historical v1 reproductions in this report from the [immutable Task 3C revision](https://github.com/Aidan-Liaw/ece752-bfetch/tree/cf91cf582542281e1ce7fb59e78f830dd9eda29c).
+
 The end-to-end evidence was acquired locally from clean framework commit `32991f647f793f39d5796fa03e10c15c8d2349bc`. The transport plan's campaign ID is `9064e5240d970e2cbbe48f847866b7792b97121ac4ed0c1c3d8e549ac7516f34`. The two inputs are the tracked compressed CBP samples. All fixture counters are synthetic. The two native runs use the known-defective audit simulator exclusively as byte-for-byte transport controls.
 
 | Decision | Status and evidence required to advance |

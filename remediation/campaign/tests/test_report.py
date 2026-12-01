@@ -27,7 +27,7 @@ class ReportValidation(unittest.TestCase):
         trace = ROOT / "cbp2025/sample_traces/int/sample_int_trace.gz"
         source = CAMPAIGN / "fixtures/simulator.py"
         cls.run_spec = {
-            "run_id": "2" * 64, "purpose": "transport", "report_schema": "bfetch-report-v1",
+            "run_id": "2" * 64, "purpose": "transport", "report_schema": "bfetch-report-v2",
             "argv": ["./simulator", "--campaign-input", "run.json", "trace.gz"],
             "effective": {"prefetch": "bfetch", "predictor": "oracle", "retry_period": 64,
                           "retry_phase": 0, "llc": {"block_bytes": 128}, "fetch_width": 16,
@@ -63,7 +63,7 @@ class ReportValidation(unittest.TestCase):
     def test_framing_and_encoding(self):
         # Includes concatenated enabled and period-zero headers (audit/method/check_gates.py).
         other = self.output.replace(b'"retry_period":64', b'"retry_period":0')
-        for bad in [b"", self.output + other, self.output[:-1], self.output[:-3],
+        for bad in [b"", self.output + b"\n", b" " + self.output, self.output + other, self.output[:-1], self.output[:-3],
                     b"NOTE\n" + self.output, self.output + b"EOF\n", b"\xff\n", b"{}\x00\n",
                     b"[]\n", b"null\n", b"[" * 1500 + b"]" * 1500 + b"\n",
                     self.output.replace(b'"retry_issued":1', b'"retry_issued":0,"retry_issued":1'),
@@ -102,7 +102,7 @@ class ReportValidation(unittest.TestCase):
             bad[parent][key] = value
             with self.subTest(parent=parent, key=key, value=value):
                 self.reject(wire(bad))
-        for key, val in (("binary_sha256", "0"*64), ("schema", "bfetch-report-v2"),
+        for key, val in (("binary_sha256", "0"*64), ("schema", "bfetch-report-unknown"),
                          ("run_id", "0"*64), ("purpose", "architecture"), ("argv", ["bad"])):
             self.reject(wire({**self.report, key: val}))
 
@@ -116,6 +116,19 @@ class ReportValidation(unittest.TestCase):
             bad = copy.deepcopy(self.report)
             bad["metrics"][k] = v
             with self.subTest(field=k, value=v):
+                self.reject(wire(bad))
+
+    def test_independent_census_and_use_tags(self):
+        for k in ("retry_unlooked_up", "retry_untouched_pending", "retry_untouched_resident", "retry_feedback_pending"):
+            for suffix in ("", "_at_start"):
+                bad = copy.deepcopy(self.report)
+                bad["metrics"][k + suffix] = 1
+                with self.subTest(field=k + suffix):
+                    self.reject(wire(bad))
+        for k in ("data_timely", "data_late", "first_load_touch", "first_store_touch", "first_forwarded_touch"):
+            bad = copy.deepcopy(self.report)
+            bad["metrics"]["retry_" + k] = bad["metrics"]["prefetch_" + k] + 1
+            with self.subTest(field=k):
                 self.reject(wire(bad))
 
     def test_zero_period_rejects_positive_report(self):
@@ -140,7 +153,7 @@ class ReportValidation(unittest.TestCase):
         obs["window"].update(start_instruction=100, start_cycle=80)
         m = obs["metrics"]
         m.update(instructions=997201, cycles=997221, retry_queue_at_start=1, retry_expired=1,
-                 retry_unresolved_at_start=2, retry_unused=2)
+                 retry_unresolved_at_start=2, retry_untouched_resident_at_start=2, retry_unused=2)
         self.assertEqual(parse_report(wire(obs), run)["retry_unresolved_at_start"], 2)
         m["retry_queue_at_start"] = 0
         with self.assertRaises(ValueError):

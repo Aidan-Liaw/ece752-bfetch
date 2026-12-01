@@ -1,5 +1,7 @@
 # B-Fetch campaign engineering report
 
+The integrated v2 contract, approval procedure, operating commands and protocol amendments are in [Task 4](../integration/campaign.md). Run the historical v1 reproductions in this report from the [immutable Task 3C revision](https://github.com/Aidan-Liaw/ece752-bfetch/tree/cf91cf582542281e1ce7fb59e78f830dd9eda29c).
+
 **Use this framework for local orchestration and campus transport testing. Architectural performance collection is blocked.** This work starts from the immutable audit checkpoint `0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb`. The architecture build registry starts empty. A controlled Python worker decodes the real bundled traces and emits synthetic metrics to exercise the pipeline. A separate native transport control builds the audit's x86-64 simulator and compares both complete reports with fixed audit outputs. Neither measures a corrected architecture.
 
 ## Run a complete local demonstration

@@ -6,6 +6,7 @@ import json
 PREDICTORS = ("oracle", "tournament", "tage-sc-l", "runlts")
 BLOCKS = {
     "primary": [{}],
+    "disambiguation": [{"memory_disambiguation": "conservative"}],
     "bandwidth": [{"memory_cycles_per_block": w} for w in (10, 20)],
     "width": [{"ldst_lanes": 4}, {"fetch_width": 8}],
     "core": [{"core_branch_predictor": "tage-sc-l"}],

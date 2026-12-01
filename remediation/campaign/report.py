@@ -1,9 +1,11 @@
-"""Read exactly one complete bfetch-report-v1 from a validated run's raw stdout."""
+"""Read exactly one complete bfetch-report-v2 from a validated run's raw stdout."""
 import json
 
-SCHEMA = "bfetch-report-v1"
+SCHEMA = "bfetch-report-v2"
 MAX_REPORT_BYTES = 1024 * 1024
-# Counts in [start, end) except explicitly named beginning/end balances.
+# Event deltas after the start snapshot through the end snapshot.
+CENSUS = ("retry_unlooked_up", "retry_untouched_pending", "retry_untouched_resident", "retry_feedback_pending")
+USE_TYPES = ("first_load_touch", "first_store_touch", "first_forwarded_touch", "data_timely", "data_late")
 METRICS = frozenset("""
     instructions cycles cond_branches cond_mispredictions
     bfetch_issued stride_issued l1_prefetch_accesses l1_prefetch_misses
@@ -15,7 +17,9 @@ METRICS = frozenset("""
     retry_unresolved_at_start retry_unresolved retry_ldst_putbacks retry_memory_requests
     retry_memory_wait_cycles retry_recovered_pcs retry_recovered_later_allowed_pcs
     retry_phase_at_start retry_phase_at_end
-""".split())
+""".split()) | set(CENSUS) | {k + "_at_start" for k in CENSUS} | {
+    owner + "_" + kind for owner in ("retry", "prefetch") for kind in USE_TYPES
+}
 
 
 def unique_pairs(pairs):
@@ -82,6 +86,13 @@ def validate_metrics(m, effective, window):
     check(m["retry_unresolved_at_start"] + m["retry_issued"] == sum(m[k] for k in
           ("retry_unresolved", "retry_redundant", "retry_useful", "retry_unused")),
           "outcome balance mismatch")
+    for boundary in ("", "_at_start"):
+        check(sum(m[k + boundary] for k in CENSUS) == m["retry_unresolved" + boundary],
+              "outstanding probe census mismatch")
+    for kind in USE_TYPES:
+        check(m["retry_" + kind] <= m["prefetch_" + kind], "probe use exceeds all-prefetch use")
+    if effective["prefetch"] == "none":
+        check(all(m["prefetch_" + kind] == 0 for kind in USE_TYPES), "unexpected disabled prefetch use")
     period = effective["retry_period"]
     if period:
         check(m["retry_phase_at_start"] < period and
@@ -110,7 +121,7 @@ def validate_metrics(m, effective, window):
 def parse_report(stdout: bytes, run: dict) -> dict:
     """Return exact integer measurements or raise ValueError. Caller validates the run and receipt."""
     check(isinstance(stdout, bytes) and 0 < len(stdout) <= MAX_REPORT_BYTES, "report size")
-    check(stdout.endswith(b"\n"), "missing report terminator")
+    check(stdout.startswith(b"{") and stdout.endswith(b"}\n"), "expected one object followed by one LF")
     try:
         obj = json.loads(stdout.decode("utf-8"), object_pairs_hook=unique_pairs,
                          parse_constant=invalid_constant)

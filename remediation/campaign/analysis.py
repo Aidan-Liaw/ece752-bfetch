@@ -15,7 +15,7 @@ from cohort import official_inventory, population_names
 
 HERE = Path(__file__).resolve().parent
 TREATMENT_KEYS = ("prefetch", "predictor", "retry_period", "retry_phase")
-ROSTERS = {"training105", "selected16", "complement89"}
+ROSTERS = {"training105", "selected16", "complement89", "pilot2"}
 
 
 def canonical(obj):
@@ -80,7 +80,8 @@ def build_tables(plan, accepted_rows):
                "purpose": r["purpose"], "population": population, "trace": name,
                "category": name.split("/")[0], "run_id": rid, "source_revision": r["build"]["source_revision"],
                "binary_sha256": r["build"]["sha256"], "trace_sha256": trace["sha256"],
-               **{k: e[k] for k in TREATMENT_KEYS}, "stdout_sha256": receipt["stdout_sha256"],
+               **{k: e[k] for k in (*TREATMENT_KEYS, "memory_disambiguation", "core_history_policy",
+                                       "bfetch_training_policy")}, "stdout_sha256": receipt["stdout_sha256"],
                "stderr_sha256": receipt["stderr_sha256"],
                "raw_dir": f"runs/{rid}/attempts/{receipt['attempt_id']}", **metrics}
         runs.append(row)
@@ -106,7 +107,7 @@ def build_tables(plan, accepted_rows):
                     refs.append(("p0", ("bfetch", pred, 0, 0)))
                 for control in ("none", "stride"):
                     key = (control, "none", 0, 0)
-                    if key in arms or on["purpose"] == "architecture":
+                    if key in arms or on["purpose"] in ("architecture", "validation"):
                         refs.append((control, key))
                 for label, key in refs:
                     if key not in arms:
@@ -124,6 +125,7 @@ def build_tables(plan, accepted_rows):
                                   "ipc_ratio": off["cycles"] / on["cycles"],
                                   **{f"delta_{m}": on[m] - off[m] for m in
                                      ("memory_read_bytes", "memory_wait_cycles", "ldst_contention",
+                                      "prefetch_data_timely", "prefetch_data_late", "retry_data_timely", "retry_data_late",
                                       "retry_issued", "retry_unresolved")},
                                   "regression_gt_1pct": int(100 * off["cycles"] < 99 * on["cycles"])})
     if not pairs:
@@ -150,7 +152,8 @@ def summarize(pairs, population, rows_by_id):
             category_logs[r["category"]].append(value)
         totals = {}
         for metric in ("memory_read_bytes", "memory_requests", "memory_wait_cycles", "ldst_contention",
-                       "bfetch_issued", "retry_issued", "retry_useful", "retry_unresolved"):
+                       "bfetch_issued", "retry_issued", "retry_useful", "retry_unresolved",
+                       "prefetch_data_timely", "prefetch_data_late", "retry_data_timely", "retry_data_late"):
             for arm in ("baseline", "treatment"):
                 totals[f"{arm}_{metric}"] = sum(rows_by_id[r[f"{arm}_run"]][metric] for r in rows)
         summaries.append(dict(zip((*key_fields, "cohort"), key),
@@ -181,7 +184,7 @@ def figures(directory, pairs, settings, population):
         key = (row["setting"], row["predictor"], row["retry_period"], row["retry_phase"], row["baseline"])
         panels[key].append(row)
     directory.mkdir()
-    rc = {**mpl.rcParamsDefault, "svg.hashsalt": "bfetch-analysis-v1",
+    rc = {**mpl.rcParamsDefault, "svg.hashsalt": "bfetch-analysis-v2",
           "font.family": "DejaVu Sans", "svg.fonttype": "path"}
     selected = population_names("selected16") if population == "training105" else set()
     with mpl.rc_context(rc):
@@ -248,7 +251,7 @@ def derive(plan_path, results, assets, destination, expect_id=None):
         files = {str(p.relative_to(out)): digest(p.read_bytes()) for p in sorted(out.rglob("*")) if p.is_file()}
         sources = {name: digest((HERE / name).read_bytes()) for name in
                    ("analysis.py", "cohort.py", "manifest.py", "report.py", "runner.py", "protocol.py")}
-        metadata = {"schema": "bfetch-analysis-v1", "campaign_id": plan["campaign_id"], "files": files,
+        metadata = {"schema": "bfetch-analysis-v2", "campaign_id": plan["campaign_id"], "files": files,
                     "sources": sources, "python": platform.python_version(), "renderer": renderer,
                     "validated_runs": len(runs), "paired_rows": len(pairs)}
         (out / "provenance.json").write_text(canonical(metadata) + "\n")

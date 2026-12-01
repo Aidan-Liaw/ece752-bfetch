@@ -10,6 +10,8 @@ REFERENCE_SHA256 = "1b32c0b092ba1012fcedec75eec5d6a6407a9d33e0d1769ba5d081c7ae84
 
 # Names in results/noprobe_test at the immutable audit checkpoint. Selection
 # stays fixed if a new model changes every performance outcome.
+PILOT = frozenset(("fp/fp_0_trace.gz", "int/int_0_trace.gz"))
+
 SELECTED = frozenset(
     f"{group}/{group}_{index}_trace.gz"
     for group, indices in {
@@ -47,6 +49,8 @@ def population_names(population):
     inventory = official_inventory()
     if population == "training105":
         return set(inventory)
+    if population == "pilot2":
+        return set(PILOT)
     if population == "selected16":
         return set(SELECTED)
     if population == "complement89":

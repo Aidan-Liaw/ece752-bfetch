@@ -1,0 +1,99 @@
+# Integrated protocol, review and campus pilot
+
+The primary comparison is period 64 versus period zero for each eligible lookahead family, on identical executable and trace bytes. TAGE-SC-L is the primary realizable predictor. Each trace has equal weight in the 105-trace primary geometric mean. The fixed 16 and remaining 89 use the same raw rows. The treatment, denominator, goal and minimum arm counts were selected before seeing production workload results. [Task 3C estimands and stratification](../campaign/methodology.md) · [Machine-checked roster](../campaign/cohort.py)
+
+| Scope | Selection rule and arms | Purpose |
+|---|---|---|
+| Local integration validation | Bundled INT and FP. For each disambiguation policy run none, stride and p0/p64 for TAGE-SC-L, tournament and oracle. 32 runs. | Check model sensitivity and native reporting. Repeats test determinism. |
+| Campus transport | One grouped bundled INT p0/p64 pair; retain both outputs and independent scheduler history. | Verify transfer, runtime and matching identity against the same frozen local input. |
+| Initial architectural pilot | Fixed fp/fp_0_trace.gz and int/int_0_trace.gz, index zero in each selected category. Use primary TAGE-SC-L p0/p64, none and stride. Eight runs. | Verify complete retirements, traffic, runtime, retrieval and paired coverage on training-sized work. Neither pilot aggregate nor bundled outcomes estimate the full-population effect. |
+| Primary campaign | 105 traces × eight configurations on a jointly approved TAGE-linked build = 840 runs. Shared controls plus p0/p64 for TAGE-SC-L, tournament and oracle. | Estimate effects by family. Publish 105, fixed 16 and 89 by reusing rows. Approve each omitted family separately upon validation. |
+| Secondary | First run conservative disambiguation with four TAGE-linked conditions. Then predeclared bandwidth, width, charged core mispredictions, warmed suffix, sampler blocks in Task 3C. | Vary one architectural condition per comparison. History and training variants are separate diagnostics. |
+| Future RUNLTS | Dedicated source-identified approved executable, linked core, per-family comparisons and same-build none/stride. | Required research objective. Its approval and evidence are independent of the other three families. |
+
+## Model and observation identity
+
+Version 2 binds every effective knob, including these selectors, in the canonical run digest. The plan commits the exact matrix, trace hashes, addresses of executable bytes, source revision/tree, static dependencies, effective command and review evidence. Report, plan and analysis versions are respectively `bfetch-report-v2`, `bfetch-plan-v2`, `bfetch-analysis-v2`. Receipt and transfer-envelope semantics retain their existing version. Report fields and endpoint checks are specified in the [metric dictionary](../campaign/report-contract.md).
+
+| Selector | Primary | Other supported settings and constraints |
+|---|---|---|
+| memory_disambiguation | ideal_disjoint | conservative. The primary choice preserves the upstream dependence-oracle abstraction while enforcing chronological address/data availability for an actual overlap. It does not select lookahead or core prediction. |
+| core_history_policy | resolved-prefix | cbp-fetch is the historical correct-path fetch-history abstraction. Allowed with none, stride, tournament or oracle; a realizable core walk or shadow must not inherit this privileged history. |
+| bfetch_training_policy | retirement | resolved-prefix. Learned tables publish at their chosen ordered boundary. |
+| core_branch_predictor, seed | perfect, 0 | Real tage-sc-l core enables its redirect cost. Both modes require the linked implementation's validation; the decoded conditional direction is still scored. Seed zero is the supported deterministic reset. |
+
+`purpose=transport` names the synthetic fixture. `purpose=validation` permits a clean static TAGE-linked native build to run on the two individually SHA-256-, length- and count-pinned samples. The standalone packet worker and the full-plan validator both enforce that limit. `purpose=architecture` requires external build and per-run approval. The scientific identity persists across CAE and CHTC acquisition. A locally generated JSON report alone cannot enter production analysis. The worker accepts a strictly validated manifest, verifies staged bytes before and after execution, captures exit status and publishes an immutable attempt record.
+
+## Candidate build and bundled validation
+
+From a clean checkout containing the chosen full source SHA, with GNU make, a C++17 compiler, binutils, static zlib and libcrypto available. Keep scratch outside the checkout. Files in the content-addressed store use their full SHA-256 as basename.
+
+```bash
+set -euo pipefail
+: "${SRC:?set to the exact integrated source commit}"
+C=$PWD/remediation/campaign
+W=$(mktemp -d)
+python3 "$C/build.py" --revision "$SRC" --predictor tage-sc-l --assets "$W/assets" --out "$W/build.json"
+python3 "$C/protocol.py" primary --predictors tage-sc-l tournament oracle > "$W/primary.json"
+python3 "$C/protocol.py" disambiguation --predictors tage-sc-l tournament oracle > "$W/conservative.json"
+for block in primary conservative; do
+  python3 "$C/manifest.py" plan --purpose validation --population samples --traces cbp2025/sample_traces \
+    --configs "$W/$block.json" --build "$W/build.json" --assets "$W/assets" --out "$W/$block-plan.json"
+  python3 "$C/runner.py" run "$W/$block-plan.json" "$W/$block-results" --assets "$W/assets" --workers 2 --timeout 600
+  id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["campaign_id"])' "$W/$block-plan.json")
+  python3 "$C/analysis.py" --plan "$W/$block-plan.json" --assets "$W/assets" --results "$W/$block-results" \
+    --expect-id "$id" --out "$W/$block-analysis"
+done
+```
+
+Inspect all stdout/stderr and accepted receipts. Retain the execution commands, compiler and linker logs, binary checksum, input digests, precise warmup/start/end coordinates, comparison tables and counters. A subsequent execution of the same frozen run in an independent root must reproduce both captured streams.
+
+## External approval and independent preregistration
+
+The execution registry is empty on delivery. Registration is a **subsequent reviewed supervisor commit**. It leaves the previously built ELF, verified source tree and validation run IDs intact. The registry key is the canonical approved build digest. Its value is the explicit set of allowed architecture run IDs. Changing an effective policy, predictor, trace, roster cell, window, bytes, source revision or gate evidence creates a different identity. A registration for eight pilot rows cannot admit additional full-campaign rows. The supervisor, standalone packet worker and analysis validate these gates; direct invocations of a simulator are research diagnostics. The native executable implements the contract independently of the approval registry.
+
+1. Freeze the clean candidate build and its bundled `validation` plan. Keep logs, toolchain record and candidate receipt. Run exact-binary checks and independent cross-component tests. Verify coverage and correctness first. Evidence SHA-256 values refer to actual files in the content-addressed store.
+2. An accountable reviewer decides each gate independently. Each gate file contains exactly `schema="bfetch-gate-review-v1"`, `gate`, `reviewer`, `verdict="pass"`, `candidate_sha256` and a nonempty `evidence_sha256` list. The candidate digest is SHA-256 of canonical JSON of the original build with empty gate evidence. Include raw test records identifying that build and the reviewed effective configurations, mutation failures and a rationale for the decision. Use simulator, report, core:tage-sc-l and each admitted lookahead family as gate names. A missing or unsuccessful decision keeps the gate closed.
+3. Bind the review documents with the command below, then freeze an architecture draft with the resulting receipt. Register the plan ID independently of the run store. Review named inputs, scope, site identity, exact options, and sealed draft. The scope tool rehashes evidence, executable and traces and emits the proposed mapping. A human reviews a supervisor-only diff registering that exact mapping in `manifest.APPROVED_BUILDS`. Issuing a scope file has no execution authority by itself.
+4. Identify the supervisor commit on every backend. Keep the same pinned binary. Verify the independently recorded plan ID without `--draft` using the approved supervisor. Any rebuild requires checking the resulting build digest. A subsequent scope expansion needs its own review.
+
+## Campus commands for the next task
+
+Use the [CAE access, quota and scratch procedure](../campaign/deployment/cae.md), [resource profiler](../campaign/deployment/profiling.md) and [CHTC transfer, history and recovery commands](../campaign/deployment/chtc.md). The separate [historical static ELF smoke](../campaign/native-smoke.md) retains frozen expected stdout for testing transport.
+
+For integrated transport, on the trusted build host choose the TAGE p0/p64 pair and freeze the two validation runs. Archive the plan, independently recorded ID, candidate receipt and digest-named assets. Copy the **same bytes** to campus. `TRIAL` is fresh private scratch; `ASSETS` is the verified store and contains the executable and sample. Use one process per simulation, then measure concurrency before sizing a campus job.
+
+```bash
+python3 -c 'import json; print(json.dumps([dict(prefetch="bfetch",predictor="tage-sc-l",retry_period=p) for p in (0,64)]))' > "$W/smoke-cells.json"
+python3 "$C/manifest.py" plan --purpose validation --population sample-int --traces cbp2025/sample_traces \
+  --configs "$W/smoke-cells.json" --build "$W/build.json" --assets "$W/assets" --out "$W/smoke-plan.json"
+python3 "$C/manifest.py" check "$W/smoke-plan.json" --expect-id "$REGISTERED_SMOKE_ID"
+python3 "$C/deployment/profile.py" "$W/smoke-plan.json" "$W/assets" "$TRIAL/w1" --workers 1 --timeout 600
+python3 "$C/deployment/profile.py" "$W/smoke-plan.json" "$W/assets" "$TRIAL/w2" --workers 2 --timeout 600
+python3 "$C/condor.py" prepare "$W/smoke-plan.json" "$W/assets" "$TRIAL/stage" --group-size 2 \
+  --memory-mib "$MEM_MIB" --disk-mib "$DISK_MIB" --timeout 600
+(cd "$TRIAL/stage" && condor_submit -dry-run "$TRIAL/site.ads" campaign.sub)
+```
+
+Use the one-job submission, event log, history and collection in the CHTC guide with this stage, `$W/smoke-plan.json` and `$W/assets`. Record actual eviction/restart, retrieved output hashes, resource and filesystem behavior on the intended facility. Set memory and disk requests from measured process and scratch peaks with site headroom. This work performed no campus submission.
+
+After architecture and site review, on a trusted campus host bind validated code, a frozen independent 105-trace inventory, the prescribed eight pilot cells and the signed-off analytical plan. The pilot planner only stages its two selected traces. Inventory enrollment reads the already authorized campus dataset locally.
+
+```bash
+: "${CORPUS:?campus trace root}" "${INVENTORY:?frozen 105-trace JSON}" "${INVENTORY_SHA:?independently registered digest}"
+echo "$INVENTORY_SHA  $INVENTORY" | sha256sum -c -
+python3 "$C/review.py" bind --build "$W/build.json" --review "$W"/reviews/*.json --assets "$W/assets" --out "$W/reviewed.json"
+python3 "$C/protocol.py" primary --predictors tage-sc-l > "$W/pilot-cells.json"
+python3 "$C/manifest.py" plan --purpose architecture --population pilot2 --inventory "$INVENTORY" --traces "$CORPUS" \
+  --configs "$W/pilot-cells.json" --build "$W/reviewed.json" --assets "$W/assets" --out "$W/pilot-plan.json"
+python3 "$C/review.py" scope --plan "$W/pilot-plan.json" --expect-id "$REGISTERED_PILOT_ID" \
+  --assets "$W/assets" --out "$W/pilot-scope.json"
+# Use the subsequently reviewed supervisor with the pilot scope registered.
+python3 "$C/manifest.py" check "$W/pilot-plan.json" --expect-id "$REGISTERED_PILOT_ID"
+python3 "$C/runner.py" run "$W/pilot-plan.json" "$W/pilot-results" --assets "$W/assets" --workers "$WORKERS" --timeout "$TIMEOUT"
+python3 "$C/runner.py" status "$W/pilot-plan.json" "$W/pilot-results" --assets "$W/assets"
+python3 "$C/analysis.py" --plan "$W/pilot-plan.json" --expect-id "$REGISTERED_PILOT_ID" \
+  --results "$W/pilot-results" --assets "$W/assets" --out "$W/pilot-analysis"
+```
+
+For a CHTC pilot, use the same reviewed plan and registered inputs with `condor.py prepare` and the profiled job resources, size and timeout. Check expanded ads and the exact job count, collect each returned group against real terminal history, compare raw streams with matching CAE results, retain failures and re-run `status`. Gate full-population collection on eight complete cells, independent review of modeled events, site resources, trace availability and authorization. Produce a new reviewed scope covering exactly the primary rows.

@@ -1,5 +1,7 @@
 # Experiment identity and build provenance
 
+The integrated v2 contract, approval procedure, operating commands and protocol amendments are in [Task 4](../integration/campaign.md). Run the historical v1 reproductions in this report from the [immutable Task 3C revision](https://github.com/Aidan-Liaw/ece752-bfetch/tree/cf91cf582542281e1ce7fb59e78f830dd9eda29c).
+
 A plan declares a Cartesian product of a named trace population and a list of requested configurations, on one build and for one purpose. The default validation path regenerates the full product. A worker consumes one run from that plan. The expanded run is the manifest staged as `run.json`. Runs with the same content can be reused across overlapping cohort plans. Each analysis still checks its entire declared population.
 
 ## Encoding and identities

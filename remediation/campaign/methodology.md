@@ -1,5 +1,7 @@
 # Predeclared evaluation of periodic retry
 
+The integrated v2 contract, approval procedure, operating commands and protocol amendments are in [Task 4](../integration/campaign.md). Run the historical v1 reproductions in this report from the [immutable Task 3C revision](https://github.com/Aidan-Liaw/ece752-bfetch/tree/cf91cf582542281e1ce7fb59e78f830dd9eda29c).
+
 **Question.** On the 105 CBP2025 public training traces, how does admitting every 64th blocked B-Fetch candidate change simulated IPC relative to disabling retry on the same machine model? One paired observation comprises two executions on the same compressed trace, with the same binary, predictor, initial state, measurement boundaries and architectural settings. At the audit checkpoint, causality, lane scheduling and predictor defects prevent an architectural estimate.
 
 ## Population and units

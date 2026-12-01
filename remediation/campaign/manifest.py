@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate, seal and independently expand B-Fetch v1 experiment matrices."""
+"""Generate, seal and independently expand B-Fetch v2 experiment matrices."""
 import argparse
 import copy
 import hashlib
@@ -17,8 +17,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 ARGV = ["./simulator", "--campaign-input", "run.json", "trace.gz"]
-REPORT = "bfetch-report-v1"
-PLAN = "bfetch-plan-v1"
+REPORT = "bfetch-report-v2"
+PLAN = "bfetch-plan-v2"
 SAMPLES = {
     "int/sample_int_trace.gz": (997301, 1398973, "b0f1389085ff737b813b58e03950e45060df29e58cf1433b07f9556800edd810"),
     "fp/sample_fp_trace.gz": (997741, 1235871, "2bb41fdbd05e67c4f2cc40edfab9a963d2d1c101b4492e7771bb5cc085d2ce2c"),
@@ -27,7 +27,10 @@ SAMPLES = {
 # Reviewed, integrated builds only. Add the digest of the entire build attestation
 # here after the simulator, report and predictor contracts have passed review.
 # The attestation binds the exact binary and review artifacts to the source tree.
-APPROVED_BUILDS = frozenset()
+# Key = digest of reviewed build (including gate evidence). Each set contains
+# reviewed architecture run IDs, which bind trace, exact window and effective
+# configuration. Registration happens in the supervisor AFTER sealing the plan.
+APPROVED_BUILDS = {}
 PREDICTORS = {"oracle", "tournament", "tage-sc-l", "runlts"}
 MAX_U64 = 2**64 - 1
 
@@ -130,12 +133,9 @@ def stage(path, assets):
 def inventory(population):
     if population in ("sample-int", "samples"):
         return {n: v[0] for n, v in SAMPLES.items() if population == "samples" or n.startswith("int/")}
-    require(population in ("training105", "selected16", "complement89"), "unknown population")
-    from cohort import official_inventory
-    rows = official_inventory()
-    want_selected = population == "selected16"
-    return {n: row["instructions"] for n, row in rows.items()
-            if population == "training105" or row["selected16"] == want_selected}
+    from cohort import official_inventory, population_names
+    names = population_names(population)
+    return {n: row["instructions"] for n, row in official_inventory().items() if n in names}
 
 
 def validate_trace(trace):
@@ -172,15 +172,17 @@ def validate_build(build, purpose, executable):
     require(type(build["gate_evidence"]) is dict, "invalid gate evidence")
     for value in build["gate_evidence"].values():
         hexdigest(value, 64, "review artifact digest")
-    require(purpose in ("transport", "architecture"), "invalid purpose")
+    require(purpose in ("transport", "validation", "architecture"), "invalid purpose")
     if purpose == "transport":
         require(build["core_family"] == "transport-fixture", "transport requires the controlled-worker family")
-    if purpose == "architecture":
+    if purpose in ("architecture", "validation"):
         family = build["core_family"]
         require(family in ("tage-sc-l", "runlts"), "unrecognized compiled core family")
         require(set(capabilities) <= {family, "tournament", "oracle"}, "inconsistent linked predictor capabilities")
         require(build["clean"] and build["linkage"] == "static-elf", "architecture requires clean static build")
-        if executable:
+        if purpose == "validation":
+            require(family == "tage-sc-l", "no validated RUNLTS adapter for local runs")
+        if executable and purpose == "architecture":
             required_gates = {"simulator", "report", "core:" + family, *build["capabilities"]}
             require(required_gates <= build["gate_evidence"].keys(), "missing source/build/predictor gate evidence")
             require(digest(build) in APPROVED_BUILDS, "architectural execution blocked: unreviewed build")
@@ -194,6 +196,8 @@ CACHE = {"icache": {"bytes": 131072, "ways": 8, "block_bytes": 64},
          "llc": {"bytes": 33554432, "ways": 16, "block_bytes": 128, "latency_cycles": 50}}
 DEFAULTS = {
     "retry_phase": 0, "core_branch_predictor": "perfect", "seed": 0,
+    "memory_disambiguation": "ideal_disjoint",
+    "core_history_policy": "resolved-prefix", "bfetch_training_policy": "retirement",
     "memory_cycles_per_block": 0, "warmup": "none", "window_size": 1024,
     "fetch_width": 16, "ldst_lanes": 8, "alu_lanes": 16, "bfetch_width": 4,
     "brtc_entries": 4096, "mht_entries": 2048, "pipeline_fill_latency": 10,
@@ -226,9 +230,15 @@ def effective_config(request, trace, build):
     eff["compiled_core_family"] = build["core_family"]
     require(core == "perfect" or (core in ("tage-sc-l", "runlts") and core == build["core_family"]),
             "unsupported core predictor")
+    require(eff["core_history_policy"] in ("resolved-prefix", "cbp-fetch"), "unsupported history policy")
+    require(eff["bfetch_training_policy"] in ("retirement", "resolved-prefix"), "unsupported B-Fetch training policy")
+    require(eff["memory_disambiguation"] in ("ideal_disjoint", "conservative"), "unsupported disambiguation")
+    if eff["core_history_policy"] == "cbp-fetch":
+        require(eff["predictor"] in ("none", "tournament", "oracle") and eff["shadow_mode"] == 0,
+                "fetch history cannot seed a realizable shared-core walk")
     uint(eff["retry_period"], "retry period")
     uint(eff["retry_phase"], "retry phase", high=max(0, eff["retry_period"] - 1))
-    uint(eff["seed"], "random seed", high=2**32 - 1)
+    uint(eff["seed"], "random seed", high=0)
     uint(eff["memory_cycles_per_block"], "bandwidth", high=65535)
     for k in ["window_size", "fetch_width", "ldst_lanes", "alu_lanes", "bfetch_width",
               "brtc_entries", "mht_entries", "pipeline_fill_latency"]:
@@ -266,18 +276,20 @@ def _run(build, trace, request, purpose):
 def validate_run(run, *, executable=True):
     keys(run, ["run_id", "purpose", "build", "trace", "requested", "effective", "argv", "report_schema"], "run")
     validate_trace(run["trace"])
-    if run["purpose"] == "transport":
-        require(run["trace"]["name"] in SAMPLES, "transport requires a bundled sample")
+    if run["purpose"] in ("transport", "validation"):
+        require(run["trace"]["name"] in SAMPLES, "local diagnostics require a bundled sample")
     validate_build(run["build"], run["purpose"], executable)
     expected = _run(run["build"], run["trace"], run["requested"], run["purpose"])
     # Python compares True equal to 1; match the canonical representation instead.
     require(canonical(run) == canonical(expected), "run identity, command or effective configuration mismatch")
+    if executable and run["purpose"] == "architecture":
+        require(run["run_id"] in APPROVED_BUILDS[digest(run["build"])], "architectural configuration or input unreviewed")
 
 
 def make_plan(population, traces, configs, build, purpose="transport", *, executable=True):
     validate_build(build, purpose, executable)
-    if purpose == "transport":
-        require(population in ("sample-int", "samples"), "transport is limited to bundled samples")
+    if purpose in ("transport", "validation"):
+        require(population in ("sample-int", "samples"), "diagnostics are limited to bundled samples")
     refs = inventory(population)
     require(type(traces) is list and len(traces) == len(refs), "incorrect trace coverage")
     for t in traces:
@@ -292,6 +304,9 @@ def make_plan(population, traces, configs, build, purpose="transport", *, execut
     traces = sorted(traces, key=lambda t: t["name"])
     configs = sorted(configs, key=canonical)
     runs = [_run(build, trace, cfg, purpose) for trace, cfg in itertools.product(traces, configs)]
+    if executable and purpose == "architecture":
+        approved = APPROVED_BUILDS[digest(build)]
+        require(all(r["run_id"] in approved for r in runs), "architectural configuration or input unreviewed")
     require(len({(r["trace"]["name"], digest(r["effective"])) for r in runs}) == len(runs),
             "duplicate or equivalent configuration")
     matrix = {"population": population, "configs": configs, "traces": traces, "build": build, "purpose": purpose}
@@ -388,10 +403,12 @@ def cli():
     for p in (demo, full):
         p.add_argument("--assets", type=Path, required=True)
         p.add_argument("--out", type=Path, required=True)
-    full.add_argument("--population", choices=["training105", "selected16", "complement89", "samples", "sample-int"],
+    full.add_argument("--population", choices=["training105", "selected16", "complement89", "pilot2", "samples", "sample-int"],
                       required=True)
     for name in ("traces", "configs", "build"):
         full.add_argument("--" + name, type=Path, required=True)
+    full.add_argument("--purpose", choices=["architecture", "validation"], default="architecture",
+                      help="validation is limited to the two immutable bundled traces")
     full.add_argument("--inventory", type=Path, help="frozen campus training inventory")
     create_inventory = sub.add_parser("inventory", help="hash the complete campus training roster")
     create_inventory.add_argument("--traces", type=Path, required=True)
@@ -422,7 +439,9 @@ def cli():
         publish_json(a.out, plan)
     else:
         build = read_json(a.build)
-        validate_build(build, "architecture", executable=False)
+        validate_build(build, a.purpose, executable=False)
+        if a.purpose == "validation":
+            require(a.population in ("sample-int", "samples"), "validation is limited to bundled samples")
         binary = a.assets / build["sha256"]
         require(binary.stat().st_size == build["bytes"] and sha256_file(binary) == build["sha256"],
                 "build binary absent or corrupt in asset store")
@@ -440,7 +459,7 @@ def cli():
         traces = collect_traces(a.traces, a.population, a.assets)
         if frozen is not None:
             check_inventory(frozen, a.population, traces)
-        plan = make_plan(a.population, traces, configs, build, "architecture", executable=False)
+        plan = make_plan(a.population, traces, configs, build, a.purpose, executable=False)
         publish_json(a.out, plan)
     print(f"{plan['campaign_id']}  {len(plan['runs'])} expected runs")
 

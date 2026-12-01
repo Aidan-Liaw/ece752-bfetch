@@ -1,5 +1,7 @@
 # Measuring single-host throughput and sizing requests
 
+The integrated v2 contract, approval procedure, operating commands and protocol amendments are in [Task 4](../../integration/campaign.md). Run the historical v1 reproductions in this report from the [immutable Task 3C revision](https://github.com/Aidan-Liaw/ece752-bfetch/tree/cf91cf582542281e1ce7fb59e78f830dd9eda29c).
+
 The unit of work is one independent single-threaded simulation. A worker runs one simulator at a time. Select a concurrency bound on the target workstation from successful simulations per elapsed hour, peak resources and responsiveness. Operation of the profiler can be checked using bundled data. Obtain campus sizing evidence with the validated candidate build, representative trace lengths, largest compressed input, and high-memory predictor/architecture combinations. Set the environment variables and create `camp` and `trial` as in the [CAE guide](cae.md).
 
 ## Run a clean trial

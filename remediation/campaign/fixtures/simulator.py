@@ -73,8 +73,13 @@ def build_report(run, trace: Path):
         "retry_memory_wait_cycles": 0, "retry_recovered_pcs": 0, "retry_recovered_later_allowed_pcs": 0,
         "retry_phase_at_start": phase, "retry_phase_at_end": 0,
     }
+    for census in ("retry_unlooked_up", "retry_untouched_pending", "retry_untouched_resident", "retry_feedback_pending"):
+        m[census] = m[census + "_at_start"] = 0
+    for origin in ("retry", "prefetch"):
+        for kind in ("first_load_touch", "first_store_touch", "first_forwarded_touch", "data_timely", "data_late"):
+            m[origin + "_" + kind] = issued if kind in ("first_load_touch", "data_timely") else 0
     return {
-        "schema": "bfetch-report-v1", "purpose": "transport", "argv": sys.argv,
+        "schema": "bfetch-report-v2", "purpose": "transport", "argv": sys.argv,
         "run_id": run["run_id"], "binary_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "trace": {"name": name, "bytes": len(blob), "sha256": digest, "instructions": total},
         "effective": e, "termination": {"reason": "clean-eof", "decoded_records": total,
