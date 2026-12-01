@@ -25,14 +25,14 @@
 // B-Fetch's lookahead reads the bundled TAGE-SC-L through a private copy of its history.
 class TageScLLookahead : public CoreLookahead
 {
-    cbp_hist_t hist;
+    TageLookahead walk;
 public:
-    void begin() override { cbp2016_tage_sc_l.lookahead_begin(hist); }
-    bool predict(uint64_t pc) override { return cbp2016_tage_sc_l.lookahead_predict(pc, hist); }
+    void begin() override { cbp2016_tage_sc_l.lookahead_begin(walk); }
+    bool predict(uint64_t pc) override { return cbp2016_tage_sc_l.lookahead_predict(pc, walk); }
     void push(uint64_t pc, bool cond, bool indirect, bool taken, uint64_t target) override
     {
         const int br_type = cond ? 1 : (indirect ? 2 : 0);   // same mapping as spec_update below
-        cbp2016_tage_sc_l.lookahead_push(pc, br_type, taken, target, hist);
+        cbp2016_tage_sc_l.lookahead_push(pc, br_type, taken, target, walk);
     }
 };
 
