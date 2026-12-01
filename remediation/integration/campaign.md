@@ -141,3 +141,28 @@ cat "$d/framework.commit" "$d/condor-version.txt"
 ```
 
 Use the Python test loop from [verification/reproduce.sh](../campaign/verification/reproduce.sh) to repeat the suite. Set `CONDOR_CONFIG=/dev/null` and use the HTCondor interpreter for `test_condor.py`. New local and replay attempts carry new acquisition IDs. Machine-readable reports and validated effective settings can be compared for the same frozen run ID. A live campus job adds actual site terminal evidence.
+
+To compare the integrated native CHTC smoke with the CAE profiler's first trial, retain both original result stores and the frozen asset store. This check validates all receipts, requires distinct original worker attempts, and compares each raw stream for the independently registered plan.
+
+```bash
+python3 remediation/integration/tests/compare_acquisitions.py --plan "$W/smoke-plan.json" \
+  --expect-id "$REGISTERED_SMOKE_ID" --assets "$W/assets" --first "$TRIAL/w1/results" --second "$TRIAL/chtc-results"
+```
+
+The recorded GNU linker warns about glibc runtime requirements of `dlopen`, `getaddrinfo` and `gethostbyname` in static libcrypto objects. The execution path hashes locally opened files with SHA-256 and the ELF check verifies absence of a dynamic interpreter and NEEDED entries. Keep the target-site execution and complete-report comparison in the smoke checklist.
+
+## Integrated ELF transport result
+
+Two clean exports of simulator commit `14b7ada58bd18cd1eb2dd4b59e6a0bf75218952a` built independently into identical static executables and identical complete receipts. The ELF SHA-256 is `d27e7e68ec72aa35677ce00a9650a1245ace626c67415f4e05a7462d1e2d8a42`. The integrated INT TAGE-SC-L p0/p64 pair retired 997,301 macroinstructions in 313,938/313,886 cycles. An independent HTCondor worker replay of the grouped pair matched both raw streams for both runs. Running the same local plan a second time reused the original attempts. The p64 arm issued 992 probes, delivered zero first-touch credits and ended with 158 untouched resident probe owners. These measurements exercise the native model on the bundled trace. The selected campus workers still require a live transfer and runtime test. [Native replay evidence](evidence/native-transport.tar.gz)
+
+To verify the retained pair with an independently rebuilt CAS, use the same static toolchain and `build.py` settings as the build recipe. `ASSETS` should contain the digest-named sample and binary and can be the asset store from the bundled validation commands above.
+
+```bash
+set -eu
+d=$(mktemp -d)
+echo 'ee89241660b4d578fb6545ee4a5cbb1dc398d6a72ec5329066d729b8cf2c414e  remediation/integration/evidence/native-transport.tar.gz' | sha256sum -c -
+tar xzf remediation/integration/evidence/native-transport.tar.gz -C "$d"
+python3 remediation/integration/tests/compare_acquisitions.py --plan "$d/plan.json" \
+  --expect-id 1080b6c538f9c43aa29345a674baf11de379f47a3914be721dd17547503e6703 \
+  --assets "$ASSETS" --first "$d/local" --second "$d/imported"
+```

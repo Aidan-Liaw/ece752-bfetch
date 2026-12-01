@@ -93,6 +93,11 @@ def validate_metrics(m, effective, window):
         check(m["retry_" + kind] <= m["prefetch_" + kind], "probe use exceeds all-prefetch use")
     if effective["prefetch"] == "none":
         check(all(m["prefetch_" + kind] == 0 for kind in USE_TYPES), "unexpected disabled prefetch use")
+    touches = {owner: sum(m[f"{owner}_{k}"] for k in USE_TYPES if k.startswith("first_"))
+               for owner in ("retry", "prefetch")}
+    in_transit = touches["retry"] - m["retry_useful"]
+    check(-m["retry_feedback_pending_at_start"] <= in_transit <= m["retry_feedback_pending"],
+          "probe first touches inconsistent with delivered and buffered feedback")
     period = effective["retry_period"]
     if period:
         check(m["retry_phase_at_start"] < period and
@@ -105,6 +110,14 @@ def validate_metrics(m, effective, window):
         check(window["start_cycle"] == m["retry_queue_at_start"] == m["retry_unresolved_at_start"] == 0,
               "nonempty reset boundary")
         check(m["retry_phase_at_start"] == effective["retry_phase"], "initial retry phase mismatch")
+        # Since reset each original prefetch allocation can have one first tag
+        # touch and one first load-data response, including a response after a store touch.
+        for owner in ("retry", "prefetch"):
+            check(m[f"{owner}_data_timely"] + m[f"{owner}_data_late"] <= touches[owner],
+                  "prefetch data consumption without a first demand touch since reset")
+        check(touches["prefetch"] <= m["l1_prefetch_misses"] and
+              touches["retry"] <= m["retry_issued"] - m["retry_redundant"],
+              "more prefetch touches than original owners since reset")
         # No pre-window in-flight misses; fixed L1/L2 lines fit within one LLC line.
         check(m["retry_memory_requests"] <= m["retry_issued"] - m["retry_redundant"],
               "more probe memory transfers than nonredundant issues since reset")

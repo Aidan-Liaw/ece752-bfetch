@@ -210,7 +210,9 @@ def figures(directory, pairs, settings, population):
             ax.set(xlabel="Paired IPC change (%)", ylabel="Cumulative traces (%)", ylim=(0, 105))
             ax.set_title(f"{info['purpose']} · executable {info['build']['sha256'][:12]} · setting {setting[:12]}\n"
                          f"{e['core_branch_predictor']} core · W={e['memory_cycles_per_block']} · "
-                         f"warmup={window}", fontsize=9)
+                         f"warmup={window} · memory={e['memory_disambiguation']}\n"
+                         f"core history={e['core_history_policy']} · B-Fetch training={e['bfetch_training_policy']}",
+                         fontsize=9)
             path = directory / f"{setting}-{pred}-p{period}-phase{phase}-vs-{baseline}.svg"
             fig.savefig(path, format="svg", metadata={"Date": None, "Description":
                         f"Campaign {rows[0]['campaign_id']}, machine setting {setting}."})

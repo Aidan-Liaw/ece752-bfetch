@@ -131,6 +131,23 @@ class ReportValidation(unittest.TestCase):
             with self.subTest(field=k):
                 self.reject(wire(bad))
 
+    def test_first_touch_delivery_and_data_provenance(self):
+        for fault in ("lost_feedback", "duplicate_data", "duplicate_touch"):
+            bad = copy.deepcopy(self.report)
+            m = bad["metrics"]
+            if fault == "lost_feedback":
+                m.update(retry_useful=0, retry_unused=1)
+            elif fault == "duplicate_data":
+                m["prefetch_data_late"] = 1
+            else:
+                m["prefetch_first_store_touch"] = 1
+            with self.subTest(fault=fault):
+                self.reject(wire(bad))
+        # A tag touch can precede its delivery, including at the final retirement cycle.
+        outstanding = copy.deepcopy(self.report)
+        outstanding["metrics"].update(retry_useful=0, retry_unresolved=1, retry_feedback_pending=1)
+        self.assertEqual(parse_report(wire(outstanding), self.run_spec)["retry_feedback_pending"], 1)
+
     def test_zero_period_rejects_positive_report(self):
         run = copy.deepcopy(self.run_spec)
         bad = copy.deepcopy(self.report)

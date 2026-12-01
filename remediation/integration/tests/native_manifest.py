@@ -55,7 +55,9 @@ def main():
         positive = invoke(manifest.canonical(run), "valid")
         if positive.returncode:
             raise ValueError(positive.stderr.decode())
-        r = report.parse_report(positive.stdout, run)
+        metrics = report.parse_report(positive.stdout, run)
+        r = json.loads(positive.stdout)
+        assert metrics == r["metrics"]
         assert r["window"]["start_instruction"] == total // 2
         assert r["window"]["end_instruction"] == total
         assert r["metrics"]["memory_wait_cycles"] > 0 and r["metrics"]["bfetch_issued"] > 0
