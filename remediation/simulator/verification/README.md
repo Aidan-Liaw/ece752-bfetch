@@ -29,6 +29,8 @@ Memcheck needs Valgrind and matching dynamic-loader debug symbols. In the valida
 
 The ASan/UBSan build uses `-O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer`. Both instruments halt on the first error. Leak detection is enabled. Each of its two INT samples runs all 997,301 architectural instructions. Memcheck separately traces uninitialized reads on the first 10,000 FP instructions, with prefetch off and with TAGE lookahead. Allocator fill values 0, 85 and 170 test initialization under normal optimized code. Predictor-private state isolation and RUNLTS initialization belong to Task 3B. Neither dynamic tool can establish predictor isolation by itself.
 
+The sanitized ELF SHA-256 was `04437f730f27a068bac5817feabc1869d0816eec65928dac280f667da64594a5`. Both full INT reports (perfect-core oracle p64 and realistic TAGE + stride W20 p64) were byte-identical to their respective native reports and each exited zero with empty stderr. [Full sanitizer commands, output and executable identity](corrected-sanitized.json.gz)
+
 ## Diagnostic interventions
 
 ```sh
@@ -65,6 +67,19 @@ The INT oracle p64 row's 3,823 probes reconcile to 3,110 redundant requests, 2 u
 
 The large increases in absolute cycles persist with both prefetchers off. INT changes from 368,526 to 652,480 cycles and FP from 196,936 to 529,052. The disjoint-address oracle intervention reduces the corrected times to 374,165 and 223,600 respectively without changing cache, predictor or scheduler code. In the same INT perfect-oracle p0/p64 pair it yields 309,889/308,740. FP TAGE + stride W20 yields 222,120/222,120. This isolates the sensitivity to waiting for unresolved older store addresses and the downstream changes it causes. For example, the fraction of FP loads requiring at least one cache byte rises from 57.38% to 93.66% across implementations at TAGE + stride W20 p64. The remaining difference includes the revised tag/fill timeline, split-line traffic, execution arbitration and resolved-history prediction. This experiment does not identify separate numerical contributions from those coupled changes. A hardware design that uses address prediction, speculative load issue and violation replay would need its own evaluation.
 
-The change-then-stable loop at p64 still records two probes, one late data response, one unused eviction and one recovered PC later passing. Cycles are 18,552 at p0 and 17,180 at p64 on both implementations. The always-changing negative control gains zero cycles and records two unused probes. The compact loop's corrected p0/p1/p64 times are 6,046/5,106/6,006. P64 has two unused probes and zero useful first touches even though the run finishes 40 cycles earlier than p0. A fill can still change lower-level state and resource timing across runs. These counterexamples constrain interpretation of first-touch measurements.
+The change-then-stable loop at p64 still records two probes, one late data response, one unused eviction and one recovered PC later passing. Cycles are 18,552 at p0 and 17,180 at p64 on both implementations. The always-changing negative control gains zero cycles and records two unused probes. The compact loop's corrected p0/p1/p64 times are 6,046/5,106/6,006. P64 has two unused probes and zero useful first touches even though the run finishes 40 cycles earlier than p0. The passively observed LLC demand address sequence is identical across the pair. At cycle 4,532, the one classification that changes is the lookup of byte address 17,334,272. P0 allocates a memory miss, while p64 hits the LLC copy owned by the probe from PC 4,128, submitted to the LLC at 4,451. The difference is the configured 40-cycle memory latency. Both complete stdout reports match their uninstrumented controls. [Exact two cache event streams and matching reports](compact-llc.json.gz)
 
 [Complete corrected reports](corrected.jsonl.gz) · [Tabulated old/new results](pairs.csv) · [Oracle intervention records](store-sensitivity.json.gz) · [Gate and execution reference models](../event-verification.md)
+
+Reproduce this final LLC observer on the exact corrected ELF and verify all archived records from repository root.
+
+```sh
+v=remediation/simulator/verification
+old=0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb
+new=8079750fdc7740eae6ca6eeb91078636c0d7a178
+scratch=$(mktemp -d)
+git archive "$new" cbp2025 | tar xf - -C "$scratch"
+make -C "$scratch/cbp2025" -j2 cbp
+python3 "$v/lower_hit.py" "$scratch/cbp2025/cbp" "$v/corrected.jsonl.gz" "$scratch/lower.json.gz"
+python3 "$v/check_records.py"
+```

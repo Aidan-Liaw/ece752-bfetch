@@ -61,6 +61,14 @@ def run():
     for row in intervention["rows"]:
         assert not row["stderr"] and row["exit_code"] == 0
         assert tuple(row["case"]) in corrected and counter(row["stdout"], "cycles") > 0
+    timeline = archive("compact-llc.json.gz")
+    assert timeline["binary_sha256"] == new["build"]["binary_sha256"]
+    assert timeline["trace_sha256"] == new["inputs"]["compact"]["gzip_sha256"]
+    assert [r["period"] for r in timeline["rows"]] == [0, 64]
+    for row, key in zip(timeline["rows"], ("p0_lookup", "p64_lookup")):
+        assert row["stdout"] == corrected["compact", "loop", row["period"]]
+        assert " ".join(timeline[key]) in row["events"].splitlines()
+    assert timeline["p0_lookup"][1] == "ALLOC" and timeline["p64_lookup"][1] == "HIT"
     handoff = archive("probe-handoff.json.gz")["rows"]
     assert handoff["pristine"]["build"]["binary_sha256"] == new["build"]["binary_sha256"]
     got = subprocess.check_output([sys.executable, HERE / "trace_pairs.py", "compare",

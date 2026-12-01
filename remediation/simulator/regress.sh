@@ -17,3 +17,9 @@ python3 "$suite/check_cache_cutoff.py"
 python3 "$suite/components.py"
 python3 "$suite/check_bfetch_pipeline.py" --mutations
 bash "$suite/check_resolved_history.sh"
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+"${CXX:-g++}" -std=c++17 -O2 -fno-access-control -Icbp2025 -Icbp2025/lib \
+    "$suite/bfetch_policy.cc" -o "$scratch/policy"
+"$scratch/policy"
+python3 remediation/simulator/verification/check_records.py
