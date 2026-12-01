@@ -12,7 +12,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
-PIN = "8079750fdc7740eae6ca6eeb91078636c0d7a178"
+PIN = "773a3bfdc48dd0144030ec2d8f9f683312fbe8ac"
 
 
 def report(exe, trace, setting):

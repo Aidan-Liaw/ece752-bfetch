@@ -58,7 +58,7 @@ diff remediation/simulator/evidence/cache-timeline.txt /tmp/cache-timeline.txt
 
 ## Coverage at the simulator boundary
 
-The pinned repaired [timeline](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/cache.cc#L64), [tag lookup](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/cache.cc#L192), [fill/replacement path](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/cache.cc#L257) and [metric definitions](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/cache.cc#L311) implement these tests.
+The pinned repaired [timeline](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/cache.cc#L64), [tag lookup](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/cache.cc#L192), [fill/replacement path](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/cache.cc#L257) and [metric definitions](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/cache.cc#L311) implement these tests.
 
 | Required distinction | Witness and observed event |
 |---|---|

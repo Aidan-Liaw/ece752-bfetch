@@ -6,6 +6,10 @@ The `stable` input is the audit's **change-then-stable** training loop, the `cha
 
 The offline comparison also checks exact end-of-trace conservation for each issued probe. Its outcome is one delivered first-touch or unused event, one pending feedback message, one redundant lookup, one unresolved lookup, or one still-untouched pending/resident owner. It also reconciles all eligible and queued probes, including queue occupancy and expiration. These identities hold across the handoff from queue to cache and through EOF.
 
+## Publication identity
+
+GitHub rejected the initial push under GH007 email privacy protection. The published checkpoint chain uses the project's existing no-reply address. Every implementation checkpoint retains its original tree, parent order, timestamps and message. The raw receipts retain the commit identity recorded at execution. The executable source identified as `8079750fdc7740eae6ca6eeb91078636c0d7a178` in the receipts is available at [published commit 773a3bf](https://github.com/Aidan-Liaw/ece752-bfetch/commit/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac). Both have root tree `8ff13a6eec60a1cb4dd93101f0c1c9cd425645e7` and simulator subtree `35143b1a2a61353f29c9c0ee62d83441dc022798`. The offline verifier resolves the published object and compares the subtree and executable hashes with the original records.
+
 ## Recreate in a clean clone
 
 Run from repository root with Python 3.12, GNU Make, C++17 and zlib development headers. Fresh temporary build directories prevent local ignored objects from changing the executable.
@@ -14,7 +18,7 @@ Run from repository root with Python 3.12, GNU Make, C++17 and zlib development 
 v=remediation/simulator/verification
 scratch=$(mktemp -d)
 old=0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb
-new=8079750fdc7740eae6ca6eeb91078636c0d7a178
+new=773a3bfdc48dd0144030ec2d8f9f683312fbe8ac
 python3 "$v/trace_pairs.py" collect "$old" "$scratch/old.jsonl.gz"
 python3 "$v/trace_pairs.py" collect "$new" "$scratch/new.jsonl.gz"
 python3 "$v/trace_pairs.py" compare "$scratch/old.jsonl.gz" "$scratch/new.jsonl.gz" > "$scratch/pairs.csv"
@@ -35,7 +39,7 @@ The sanitized ELF SHA-256 was `04437f730f27a068bac5817feabc1869d0816eec65928dac2
 
 ```sh
 v=remediation/simulator/verification
-new=8079750fdc7740eae6ca6eeb91078636c0d7a178
+new=773a3bfdc48dd0144030ec2d8f9f683312fbe8ac
 python3 "$v/probe_handoff.py" "$new" "$scratch/handoff.json.gz"
 python3 "$v/store_sensitivity.py" "$new" "$scratch/alias-oracle.json.gz"
 ```
@@ -76,7 +80,7 @@ Reproduce this final LLC observer on the exact corrected ELF and verify all arch
 ```sh
 v=remediation/simulator/verification
 old=0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb
-new=8079750fdc7740eae6ca6eeb91078636c0d7a178
+new=773a3bfdc48dd0144030ec2d8f9f683312fbe8ac
 scratch=$(mktemp -d)
 git archive "$new" cbp2025 | tar xf - -C "$scratch"
 make -C "$scratch/cbp2025" -j2 cbp

@@ -54,9 +54,9 @@ The 32-instruction slow ALU chain at the checkpoint took 138/15/15 cycles for A/
 The 61 native positive and negative invocations above used ELF SHA-256 `6c961a5da3ccb1e91bc00b094eebaf51a58e5b03741cb0892d86940c33402798`. The nine checkpoint interventions used `a56f087f7b116398680eba21d418deb3e59ce548e1c7d869d66a48d94363a146`. The clean build with the command-tracking Make rules matches the clean frozen implementation byte-for-byte. Use the following scoped diff to inspect source changes from the checkpoint.
 
 ```sh
-git diff 0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb 4d7409c75fcea4b3ee2692d38ccdda2c2a3f9035 -- \
+git diff 0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb bf477e763dd343f28b6777cbd782ed057a8085a4 -- \
   .gitignore cbp2025/Makefile cbp2025/build-options.mk cbp2025/lib/Makefile \
   cbp2025/lib/{cbp.cc,bp.cc,operand_readiness.h,uarchsim.h,uarchsim.cc,bfetch.h,stride_prefetcher.h,trace_reader.h,gzstream.cc}
 ```
 
-[Ready sources at rename](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/uarchsim.cc#L173) · [Writeback age check](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/bfetch.h#L204) · [Modular EA](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/bfetch.h#L737) · [Epoch summaries](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/bp.cc#L282) · [Command fingerprints](https://github.com/Aidan-Liaw/ece752-bfetch/blob/4d7409c75fcea4b3ee2692d38ccdda2c2a3f9035/cbp2025/build-options.mk)
+[Ready sources at rename](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/uarchsim.cc#L173) · [Writeback age check](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/bfetch.h#L204) · [Modular EA](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/bfetch.h#L737) · [Epoch summaries](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/bp.cc#L282) · [Command fingerprints](https://github.com/Aidan-Liaw/ece752-bfetch/blob/bf477e763dd343f28b6777cbd782ed057a8085a4/cbp2025/build-options.mk)

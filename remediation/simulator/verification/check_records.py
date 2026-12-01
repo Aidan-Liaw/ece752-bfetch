@@ -9,7 +9,9 @@ import sys
 
 from trace_pairs import HERE, ROOT, START, counter, digest, git, read
 
+# Receipts keep their original execution-time commit label.
 FROZEN = "8079750fdc7740eae6ca6eeb91078636c0d7a178"
+PUBLISHED = "773a3bfdc48dd0144030ec2d8f9f683312fbe8ac"
 
 
 def archive(name):
@@ -20,8 +22,8 @@ def run():
     old, reference = read(HERE / "checkpoint.jsonl.gz")
     new, corrected = read(HERE / "corrected.jsonl.gz")
     assert old["revision"] == START and new["revision"] == FROZEN
-    for rec in (old, new):
-        assert rec["source_tree"] == git("rev-parse", rec["revision"] + ":cbp2025").decode().strip()
+    for rec, published_revision in ((old, START), (new, PUBLISHED)):
+        assert rec["source_tree"] == git("rev-parse", published_revision + ":cbp2025").decode().strip()
         for trace in ("int", "fp"):
             data = (ROOT / f"cbp2025/sample_traces/{trace}/sample_{trace}_trace.gz").read_bytes()
             assert rec["inputs"][trace]["gzip_sha256"] == digest(data)

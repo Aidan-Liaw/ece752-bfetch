@@ -16,7 +16,7 @@ A separate byte-forwarding fixture varies which older stores cover a load. It ch
 
 ## Reading and exporting the diagrams
 
-Compare the event flow to the source under test. [Core AGEN, issue, writeback and same-cycle phases](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/uarchsim.cc#L233) · [Cache lookup, allocation, merge and data return](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/cache.cc#L172) · [B-Fetch cycle tick](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/bfetch.h#L201)
+Compare the event flow to the source under test. [Core AGEN, issue, writeback and same-cycle phases](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/uarchsim.cc#L233) · [Cache lookup, allocation, merge and data return](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/cache.cc#L172) · [B-Fetch cycle tick](https://github.com/Aidan-Liaw/ece752-bfetch/blob/773a3bfdc48dd0144030ec2d8f9f683312fbe8ac/cbp2025/lib/bfetch.h#L201)
 
 [Datapath SVG](diagrams/datapath.svg) · [Editable Mermaid](diagrams/datapath.mmd)
 
@@ -61,7 +61,7 @@ python3 remediation/simulator/tests/gate_timeline.py "$scratch/clean/cbp2025/cbp
 scratch=$(mktemp -d)
 for build in clean observed; do
   mkdir "$scratch/$build"
-  git archive 8079750fdc7740eae6ca6eeb91078636c0d7a178 cbp2025 | tar xf - -C "$scratch/$build"
+  git archive 773a3bfdc48dd0144030ec2d8f9f683312fbe8ac cbp2025 | tar xf - -C "$scratch/$build"
 done
 python3 remediation/simulator/tests/observe_gates.py "$scratch/observed/cbp2025"
 make -C "$scratch/clean/cbp2025" -j2 cbp
@@ -86,7 +86,7 @@ To rerun the arbitration mutation after setting up the corrected builds above, u
 python3 remediation/simulator/tests/issue_arbitration.py "$scratch/clean/cbp2025/cbp" \
   "$scratch/observed/cbp2025/cbp"
 mkdir "$scratch/reverse"
-git archive 8079750fdc7740eae6ca6eeb91078636c0d7a178 cbp2025 | tar xf - -C "$scratch/reverse"
+git archive 773a3bfdc48dd0144030ec2d8f9f683312fbe8ac cbp2025 | tar xf - -C "$scratch/reverse"
 python3 remediation/simulator/tests/observe_gates.py "$scratch/reverse/cbp2025" --swap-arbitration
 make -C "$scratch/reverse/cbp2025" -j2 cbp
 python3 remediation/simulator/tests/issue_arbitration.py "$scratch/clean/cbp2025/cbp" \
