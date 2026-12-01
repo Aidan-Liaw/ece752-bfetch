@@ -16,7 +16,7 @@ The B-Fetch tournament, target table and oracle walk are project additions. The 
 
 ![A two-stage tournament walk at cycles 100–103, showing different second candidate addresses](figures/tournament.svg)
 
-The figure shows the stage and generation timestamps from the width-one component case. The host queues the candidates synchronously. The final image was rendered at 950 pixels wide and checked against the captured queue tuples. To regenerate the vector, run `dot -Tsvg remediation/predictors/figures/tournament.dot -o remediation/predictors/figures/tournament.svg`. [Figure source](figures/tournament.dot) · [Repaired implementation](https://github.com/Aidan-Liaw/ece752-bfetch/blob/c089ed0d98addc58f83668b862cace1e5fff5d48/cbp2025/lib/bfetch.h#L693) · [Retire handoff](https://github.com/Aidan-Liaw/ece752-bfetch/blob/c089ed0d98addc58f83668b862cace1e5fff5d48/cbp2025/lib/uarchsim.cc#L404)
+The figure shows the stage and generation timestamps from the width-one component case. The host queues the candidates synchronously. The final image was rendered at 950 pixels wide and checked against the captured queue tuples. To regenerate the vector, run `dot -Tsvg remediation/predictors/figures/tournament.dot -o remediation/predictors/figures/tournament.svg`. [Figure source](figures/tournament.dot) · [Repaired implementation](https://github.com/Aidan-Liaw/ece752-bfetch/blob/44022f31e499a1207d45629e25128a49e902f032/cbp2025/lib/bfetch.h#L693) · [Retire handoff](https://github.com/Aidan-Liaw/ece752-bfetch/blob/44022f31e499a1207d45629e25128a49e902f032/cbp2025/lib/uarchsim.cc#L404)
 
 ## State, reset and ownership
 
