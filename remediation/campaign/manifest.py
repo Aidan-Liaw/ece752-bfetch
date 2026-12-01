@@ -186,6 +186,8 @@ def validate_build(build, purpose, executable):
             required_gates = {"simulator", "report", "core:" + family, *build["capabilities"]}
             require(required_gates <= build["gate_evidence"].keys(), "missing source/build/predictor gate evidence")
             require(digest(build) in APPROVED_BUILDS, "architectural execution blocked: unreviewed build")
+        if executable:
+            require(build["target"] == "linux-x86_64", "requires static Linux x86-64 target")
 
 
 # Supported settings are intentionally narrower than the legacy atoi-based CLI.

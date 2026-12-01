@@ -97,3 +97,17 @@ python3 "$C/analysis.py" --plan "$W/pilot-plan.json" --expect-id "$REGISTERED_PI
 ```
 
 For a CHTC pilot, use the same reviewed plan and registered inputs with `condor.py prepare` and the profiled job resources, size and timeout. Check expanded ads and the exact job count, collect each returned group against real terminal history, compare raw streams with matching CAE results, retain failures and re-run `status`. Gate full-population collection on eight complete cells, independent review of modeled events, site resources, trace availability and authorization. Produce a new reviewed scope covering exactly the primary rows.
+## Observed orchestration and offline transport
+
+The clean supervisor at `18ea249137b4b8cc0f3830dfc5168e6265ff8557` passed 50 Python tests with the actual HTCondor bindings for submit/worker tests and the profiler's child-RSS test. The controlled demonstration sealed campaign `b0754749217f09fde63c9f27af432b8698bd2f4e2c8b223074ec3c820c8da47f`. HTCondor expanded two groups, one per bundled trace. Each of the eight required cells passed local execution and standalone worker replay; the two acquisition paths produced identical stdout and stderr for each cell. The injected group failure was rejected, valid members survived import and the fresh retry recovered the missing member. Synthetic counters exercise transport, accounting faults and paired analysis. Verification evidence includes the class ads, transfer packets, termination witnesses, local and imported attempt receipts, individually hashed streams and table digests. [Offline evidence](evidence/campaign-v2-offline.tar.gz)
+
+```bash
+set -eu
+d=$(mktemp -d)
+echo '10b8ad72adef2151f3cf2326635291e4a2b7392288dec0a3fe54276a83bcdb86  remediation/integration/evidence/campaign-v2-offline.tar.gz' | sha256sum -c -
+tar xzf remediation/integration/evidence/campaign-v2-offline.tar.gz -C "$d"
+python3 remediation/campaign/verification/check_demo.py "$d/plan.json" "$d/local" "$d/imported"
+cat "$d/framework.commit" "$d/condor-version.txt"
+```
+
+Use the Python test loop from [verification/reproduce.sh](../campaign/verification/reproduce.sh) to repeat the suite. Set `CONDOR_CONFIG=/dev/null` and use the HTCondor interpreter for `test_condor.py`. New local and replay attempts carry new acquisition IDs. Machine-readable reports and validated effective settings can be compared for the same frozen run ID. A live campus job adds actual site terminal evidence.

@@ -20,7 +20,7 @@ class IntegratedScope(unittest.TestCase):
         self.build = m.demo_build(self.store)
         # Controlled bytes only. No native process and no training input required.
         sha = self.build["sha256"]
-        self.build.update(core_family="tage-sc-l", linkage="static-elf", clean=True,
+        self.build.update(core_family="tage-sc-l", linkage="static-elf", target="linux-x86_64", clean=True,
                           dependencies={k: sha for k in ("compile_log_sha256", "link_log_sha256",
                                                          "package_inventory_sha256")})
         self.traces = m.collect_traces(m.REPO / "cbp2025/sample_traces", "sample-int", self.store)

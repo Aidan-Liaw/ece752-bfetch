@@ -26,7 +26,8 @@ def build_revision(repo, revision, predictor, assets, out, tool_path):
     prefix = "predictors/runlts/" if predictor == "runlts" else ""
     objects = [prefix + x + ".o" for x in ("cond_branch_predictor_interface", "my_cond_branch_predictor")]
     compile_argv = ["make", "--no-print-directory", "CC=g++", "DEBUG=0", "-j1", *objects, "lib"]
-    link_argv = ["g++", "-static", "-Wl,-t", "-o", "simulator", *objects, "lib/libcbp.a", "-lz", "-lcrypto"]
+    crypto_libs = shlex.split(capture(["pkg-config", "--static", "--libs", "libcrypto"], env))
+    link_argv = ["g++", "-static", "-Wl,-t", "-o", "simulator", *objects, "lib/libcbp.a", "-lz", *crypto_libs]
     with tempfile.TemporaryDirectory(prefix="campaign-build-") as tmp:
         base = Path(tmp)
         archive = base / "src.tar"
@@ -66,7 +67,7 @@ def build_revision(repo, revision, predictor, assets, out, tool_path):
         packages.write_text("\n".join(sorted(capture(pkg_argv, env).splitlines())) + "\n", encoding="utf-8")
         deps["package_inventory_sha256"] = stage(packages, assets)[0]
         toolchain = {}
-        for name in ("g++", "as", "ld", "ar", "make"):
+        for name in ("g++", "as", "ld", "ar", "make", "pkg-config"):
             path = shutil.which(name, path=tool_path)
             toolchain[name] = capture([name, "--version"], env).splitlines()[0]
             toolchain[name + "_sha256"] = sha256_file(path)
