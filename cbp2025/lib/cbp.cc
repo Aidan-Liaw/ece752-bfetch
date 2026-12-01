@@ -119,6 +119,11 @@ int parseargs(int argc, char **argv)
       const std::string arg = argv[i++];
       if (option == "-W") MEM_CYCLES_PER_BLOCK = decimal(option, arg, 0, UINT32_MAX);
       else if (option == "-L") BFETCH_MAX_DEPTH = decimal(option, arg, 0, BFetch::MAX_DEPTH_LIMIT);
+      else if (option == "--memory-disambiguation") {
+         auto policy = parse_memory_disambiguation(arg);
+         if (!policy) invalid(option, arg);
+         MEMORY_DISAMBIGUATION = *policy;
+      }
       else if (option == "-M") NUM_LDST_LANES = decimal(option, arg);
       else if (option == "-A") NUM_ALU_LANES = decimal(option, arg);
       else if (option == "-E") { EPOCH_SIZE_INSTS = decimal(option, arg, 1); PRINT_PER_EPOCH_STATS = true; }
@@ -179,6 +184,7 @@ int parseargs(int argc, char **argv)
              "\t[optional: -P to enable stride prefetcher in L1D (on by default)]\n"
              "\t[optional: -N to disable the stride prefetcher]\n"
              "\t[optional: -W <cycles> main memory bandwidth, one L3 block transfer per <cycles>, default unlimited]\n"
+             "\t[optional: --memory-disambiguation <conservative|ideal_disjoint>, legacy default conservative]\n"
              "\t[optional: -B <oracle|tournament|core> to enable B-Fetch with that lookahead predictor]\n"
              "\t[optional: -C <threshold> B-Fetch path confidence threshold, default 0.75]\n"
              "\t[optional: -L <branches> B-Fetch maximum lookahead depth, default 32]\n"

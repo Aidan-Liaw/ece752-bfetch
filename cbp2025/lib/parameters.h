@@ -24,6 +24,21 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef _PARAMETERS_H_
 #define _PARAMETERS_H_
 
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+enum class MemoryDisambiguation { Conservative, IdealDisjoint };
+
+inline constexpr std::optional<MemoryDisambiguation> parse_memory_disambiguation(std::string_view value)
+{
+    if (value == "conservative") return MemoryDisambiguation::Conservative;
+    if (value == "ideal_disjoint") return MemoryDisambiguation::IdealDisjoint;
+    return std::nullopt;
+}
+
+extern MemoryDisambiguation MEMORY_DISAMBIGUATION;
+
 enum class VPTracks
 {
     ALL  = 0,

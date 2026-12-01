@@ -241,6 +241,20 @@ bool uarchsim_t::producer_ready(uint64_t seq) const
    return producer->complete || producer->value_predicted;
 }
 
+// Only this issue predicate may compare trace addresses for unknown older stores.
+// Unsigned distances implement overlap of nonempty circular byte ranges, even at UINT64_MAX.
+bool uarchsim_t::blocked_by_store(const Op &load) const
+{
+   for (auto seq : unknown_stores) {
+      if (seq >= load->seq) break;
+      if (memory_policy == MemoryDisambiguation::Conservative) return true;
+      const auto &store = window.at(seq - window.front()->seq)->inst;
+      if (load->inst.addr - store.addr < store.size || store.addr - load->inst.addr < load->inst.size)
+         return true;
+   }
+   return false;
+}
+
 void uarchsim_t::issue_demands()
 {
    bool mem_full = false, alu_full = false;
@@ -250,9 +264,9 @@ void uarchsim_t::issue_demands()
       const auto &inst = op->inst;
       bool memory = inst.is_store || inst.is_load;
       auto &full = memory ? mem_full : alu_full;
-      bool blocked = inst.is_load && !unknown_stores.empty() && *unknown_stores.begin() < op->seq;
-      if (full || blocked || !std::all_of(op->producers.begin(), op->producers.end(),
-                                         [this](auto seq) { return producer_ready(seq); })) {
+      if (full || !std::all_of(op->producers.begin(), op->producers.end(),
+                               [this](auto seq) { return producer_ready(seq); })
+               || (inst.is_load && blocked_by_store(op))) {
          ++it;
          continue;
       }
@@ -262,6 +276,8 @@ void uarchsim_t::issue_demands()
          ++it;
          continue;
       }
+      if (inst.is_load && !unknown_stores.empty() && *unknown_stores.begin() < op->seq)
+         ++loads_bypassing_unknown_stores;
       op->issued = cycle;
       observe("ISSUE", op->seq);
       if (memory) agen.push_back(op);
@@ -275,15 +291,15 @@ void uarchsim_t::issue_demands()
    }
 }
 
-bool uarchsim_t::byte_forwarded(uint64_t addr, uint64_t load_seq) const
+std::optional<uint64_t> uarchsim_t::forwarding_store(uint64_t addr, uint64_t load_seq) const
 {
    for (auto it = stores.rbegin(); it != stores.rend(); ++it) {
       const auto &store = **it;
-      if (store.seq >= load_seq) continue;
+      if (store.seq >= load_seq || !store.store_bytes_available) continue;
       // Unsigned distance also handles a store crossing the address-space end.
-      if (addr - store.inst.addr < store.inst.size) return true;
+      if (addr - store.inst.addr < store.inst.size) return store.seq;
    }
-   return false;
+   return std::nullopt;
 }
 
 void uarchsim_t::address_ready(const Op &op)
@@ -291,7 +307,10 @@ void uarchsim_t::address_ready(const Op &op)
    const auto &i = op->inst;
    observe("AGEN", op->seq);
    notify_agen_complete(op->seq, op->piece, i.pc, op->info.dec_info, i.addr, i.size, cycle);
-   if (i.is_store) unknown_stores.erase(op->seq);
+   if (i.is_store) {
+      op->store_bytes_available = true;
+      unknown_stores.erase(op->seq);
+   }
    bool misses_sq = false;
    for (uint64_t done = 0; done < i.size;) {
       const uint64_t addr = i.addr + done;
@@ -306,8 +325,15 @@ void uarchsim_t::address_ready(const Op &op)
          continue;
       }
       bool needs_data = false;
-      for (uint64_t b = 0; b < bytes && !needs_data; ++b)
-         needs_data = !byte_forwarded(addr + b, op->seq);
+      for (uint64_t b = 0; b < bytes && (!needs_data || log_events); ++b) {
+         const auto source = forwarding_store(addr + b, op->seq);
+         needs_data |= !source.has_value();
+         if (log_events) {
+            if (source) fprintf(stderr, "E LOAD_BYTE %" PRIu64 " %" PRIu64 " %" PRIu64 " store %" PRIu64 "\n",
+                                cycle, op->seq, addr + b, *source);
+            else fprintf(stderr, "E LOAD_BYTE %" PRIu64 " %" PRIu64 " %" PRIu64 " cache\n", cycle, op->seq, addr + b);
+         }
+      }
       misses_sq |= needs_data;
       if (needs_data) ++op->outstanding;
       auto ready = [this, op](uint64_t when) {
@@ -503,7 +529,9 @@ void uarchsim_t::output()
    printf("WRITE_ALLOCATE = %s\n", (WRITE_ALLOCATE ? "1" : "0"));
    printf("Within-pipeline factors:\n");
    printf("\tAGEN latency = 1 cycle\n");
-   printf("\tSQ: wait for older unknown store addresses; forward older buffered bytes at AGEN, return one cycle later.\n");
+   printf("MEMORY_DISAMBIGUATION = %s\n", memory_disambiguation().data());
+   printf("Loads issued with an unresolved older store = %" PRIu64 "\n", loads_bypassing_unknown_stores);
+   printf("\tSQ: forward available older buffered bytes at AGEN, return one cycle later.\n");
    printf("\tStore write-allocate at AGEN; release after retirement and allocation in store order.\n");
    printf("Terminal buffered stores = %zu\n", stores.size());
    if (FETCH_MODEL_ICACHE) {

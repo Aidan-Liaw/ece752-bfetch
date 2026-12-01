@@ -35,6 +35,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "value_predictor_interface.h"
 #include "stride_prefetcher.h"
 #include "bfetch.h"
+#include "parameters.h"
 
 constexpr size_t RFSIZE = 66;
 constexpr uint64_t RFFLAGS = 64;
@@ -50,12 +51,15 @@ class uarchsim_t {
         std::array<uint64_t, 3> producers{MAX_CYCLE, MAX_CYCLE, MAX_CYCLE};
         bool value_predicted = false, complete = false, retired = false;
         bool pred_taken = false, mispredicted = false;
+        bool store_bytes_available = false;
         size_t outstanding = 0;
         std::shared_ptr<const std::deque<BranchRecord>> trace_context;
     };
     using Op = std::shared_ptr<Operation>;
     std::deque<Op> window, decoding, branches, stores;
     std::set<uint64_t> unknown_stores;
+    const MemoryDisambiguation memory_policy = MEMORY_DISAMBIGUATION;
+    uint64_t loads_bypassing_unknown_stores = 0;
     std::list<Op> waiting;
     std::deque<Op> agen;
     std::map<uint64_t, std::vector<Op>> completions;
@@ -79,7 +83,8 @@ class uarchsim_t {
 
     void next_cycle();
     void address_ready(const Op &op);
-    bool byte_forwarded(uint64_t address, uint64_t load_seq) const;
+    bool blocked_by_store(const Op &load) const;
+    std::optional<uint64_t> forwarding_store(uint64_t address, uint64_t load_seq) const;
     void issue_demands();
     void retire();
     void writeback();
@@ -92,6 +97,9 @@ class uarchsim_t {
     PredictionRequest value_request(const Op &op) const;
 public:
     uarchsim_t();
+    std::string_view memory_disambiguation() const {
+        return memory_policy == MemoryDisambiguation::IdealDisjoint ? "ideal_disjoint" : "conservative";
+    }
     void step(db_t *inst);
     void finish();
     void output();

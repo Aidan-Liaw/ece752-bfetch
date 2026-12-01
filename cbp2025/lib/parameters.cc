@@ -23,6 +23,10 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 #include <inttypes.h>
+#include "parameters.h"
+
+// Legacy diagnostic CLI follows Task 3A. Campaign inputs specify this explicitly.
+MemoryDisambiguation MEMORY_DISAMBIGUATION = MemoryDisambiguation::Conservative;
 
 bool VP_ENABLE = false;
 bool VP_PERFECT = false;
