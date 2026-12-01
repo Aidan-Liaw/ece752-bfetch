@@ -14,6 +14,10 @@ TEST = Path(__file__).with_name("bfetch_pipeline.cc")
 # Each mutant should stop at the targeted behavioral assertion. A compile failure
 # or unrelated crash cannot kill a mutant for the purpose of this experiment.
 MUTANTS = {
+    "score-younger-state": (
+        "sample.direction.chosen == b.taken;",
+        "tournament.predict(ghist, tournament.local_history(b.pc)) == b.taken;",
+        "bf.stat_tournament_cond == 2 && bf.stat_tournament_correct == 0"),
     "admit-during-lookup": (
         "candidates.push_back({lookup_cycle + 1, block, pc, truth, unknown});",
         "candidate(block, pc, lookup_cycle + 1, truth.get(), unknown);",
@@ -42,7 +46,10 @@ def main():
     print(subprocess.check_output([cxx, "--version"], text=True).splitlines()[0], flush=True)
     print("Seeded calendar covers 179544 cycles, finite age, cancellation and FIFO issue", flush=True)
     header = (LIB / "bfetch.h").read_text()
-    print("bfetch.h sha256=" + hashlib.sha256(header.encode()).hexdigest(), flush=True)
+    for path in [LIB / "bfetch.h", LIB / "stride_prefetcher.h", TEST]:
+        print(path.name + " sha256=" + hashlib.sha256(path.read_bytes()).hexdigest(), flush=True)
+    print("flags: -std=c++17 -O0 -g0 -fno-access-control; clean run adds "
+          "-fsanitize=address,undefined -fno-sanitize-recover=all", flush=True)
     with tempfile.TemporaryDirectory(prefix="bfetch-stages-") as tmp:
         work = Path(tmp)
         # For a mutant, the header included by the test translation unit resolves

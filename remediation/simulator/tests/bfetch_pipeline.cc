@@ -50,6 +50,34 @@ static void train(BFetch &b, const BranchRecord &br, u64 owner, u64 addr) {
     b.learn_load(owner, BFetch::ZERO_REG, addr, 0);
 }
 
+static void prediction_context() {
+    auto bf = engine(0, 1, 1, false);
+    BranchRecord b = branch(0x40);
+    b.cond = true;
+    bf.tournament.global_pht[1] = 3;   // a lookup using newer history would say taken
+    bf.confidence.jrs[bf.confidence.index(b.pc, 0)] = 5;
+    bf.on_branch_prediction(b.pc, true, false);
+    bf.on_branch_prediction(b.pc, true, false);
+    bf.on_branch_resolve(b, true);
+    bf.on_branch_resolve(b, true);
+    CHECK(bf.stat_tournament_cond == 2 && bf.stat_tournament_correct == 0);
+    CHECK(bf.tournament.global_pht[0] == 3 && bf.confidence.total[5] == 2);
+    CHECK(bf.confidence.correct[5] == 0 && bf.predictions.empty());
+
+    b = branch(0);
+    b.indirect = true;
+    b.next_pc = 0;
+    bf.on_branch_prediction(0, false, true);
+    bf.on_branch_prediction(0, false, true);
+    bf.on_branch_resolve(b, true);
+    bf.on_branch_resolve(b, true);
+    CHECK(bf.indirect_total == 2 && bf.indirect_correct == 0);
+    bf.on_branch_prediction(0, false, true);
+    bf.on_branch_resolve(b, true);
+    CHECK(bf.indirect_total == 3 && bf.indirect_correct == 1);
+    std::cout << "two in-flight dynamic instances score fetch-time tournament, PaCo and indirect target samples\n";
+}
+
 static void staged() {
     const BranchRecord a = branch(0x20), b = branch(0x40);
     auto bf = engine(0);
@@ -307,7 +335,7 @@ static void stride() {
 
 int main() {
     try {
-        staged(); width_truth(); expiry(); alias_and_crossing(); stride();
+        prediction_context(); staged(); width_truth(); expiry(); alias_and_crossing(); stride();
         for (auto seed : {191u, 2025u}) for (auto period : {0u, 1u, 64u}) comparison(seed, period);
     } catch (const std::exception &error) {
         std::cerr << "FAIL " << error.what() << '\n';

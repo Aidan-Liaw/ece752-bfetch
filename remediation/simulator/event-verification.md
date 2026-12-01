@@ -18,8 +18,10 @@ A separate byte-forwarding fixture varies which older stores cover a load. It ch
 
 Compare the event flow to the source under test. [Core AGEN, issue, writeback and same-cycle phases](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/uarchsim.cc#L233) · [Cache lookup, allocation, merge and data return](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/cache.cc#L172) · [B-Fetch cycle tick](https://github.com/Aidan-Liaw/ece752-bfetch/blob/8079750fdc7740eae6ca6eeb91078636c0d7a178/cbp2025/lib/bfetch.h#L201)
 
-[Datapath SVG](diagrams/datapath.svg) · [Editable Mermaid](diagrams/datapath.mmd)  
-[Control order SVG](diagrams/cycle-order.svg) · [Editable Mermaid](diagrams/cycle-order.mmd)  
+[Datapath SVG](diagrams/datapath.svg) · [Editable Mermaid](diagrams/datapath.mmd)
+
+[Control order SVG](diagrams/cycle-order.svg) · [Editable Mermaid](diagrams/cycle-order.mmd)
+
 [Timing SVG](diagrams/same-line.svg) · [Editable WaveDrom](diagrams/same-line.json)
 
 The datapath shows data and ownership paths. Its arrows carry no extra cycle delays. The control diagram orders work within a cycle. The timing diagram uses explicitly labeled, nonuniform columns for the two-load witness. The observed issue and AGEN cycles, the configured tag and memory latencies and the executable's observed completion cycles give the two return times. The corrected trace gives ISSUE at 10 for uops 0 and 2, AGEN at 11 for uop 2, ISSUE at 14 and AGEN at 15 for uop 1, and both completions at 63. The memory start labels follow from the tag latencies. An independent cache-side observer subsequently confirmed the corrected memory start at 23, the L1 fill at 63 and the merge at 16. The checkpoint start at 27 is derived from its later allocating request. [Cache and core events](evidence/cache-figure.json) · [Machine check of the timing labels](tests/check_cache_figure.py) A physical design still needs a bounded issue queue, store address checks, store-byte selection, finite pending-miss storage, return ports and ordered feedback write capacity.
