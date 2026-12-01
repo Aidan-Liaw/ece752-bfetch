@@ -58,3 +58,10 @@ bash "$f/figures/render.sh" /path/to/node_modules "$d/figures"
 The default replay and intervention have deliberately different scopes. The replay holds the original request stream fixed and reorders L1 tag lookups. The store experiment passes a different timestamp inside the running simulator, allowing the subsequent request stream and predictor updates to change. Neither models a complete event-ordered hierarchy.
 
 The figure readback used Chromium and Inkscape. The Inkscape check exposed a CSS-variable palette that some slide importers treated as black fills. The render script now writes literal colors, and the final Inkscape raster inspection covered all nine figures, including arrow direction, the sign of the 222→216 inversion and rank transitions. The cache event and replacement labels were checked against the retained compact trace and compiled component output. [Source notice for historical diff excerpts](evidence/NCSU-source-notice.txt)
+
+The optional May 2018 CVP v5 historical binary check requires GNU ld on x86-64 Linux. To fetch only the small archive and source objects on demand, use a blob-filtered mirror clone. The script extracts named files to scratch and records hash and output evidence; the forensic tree redistributes neither the archive nor the historical predictor.
+
+```bash
+git clone --filter=blob:none --no-checkout https://github.com/rileytuttle/valuePrediction.git "$d/v5mirror"
+python3 "$f/cvp-v5.py" "$d/v5mirror" "$d/v5" "$d/out"
+```

@@ -37,7 +37,8 @@ for name, rev in HISTORY:
             root = Path(temp)
             lib = root/"lib"
             lib.mkdir()
-            entry = {"cohort":name, "revision":rev, "mode":mode, "source":{}}
+            compiler = subprocess.check_output(["g++","--version"],text=True).splitlines()[0]
+            entry = {"cohort":name, "revision":rev, "mode":mode, "source":{}, "compiler":compiler}
             for filename in ["resource_schedule.cc", "resource_schedule.h"]:
                 obj = f"{rev}:{prefix}/{filename}"
                 data = git(repo,"show",obj)
@@ -55,8 +56,7 @@ for name, rev in HISTORY:
             compile_argv = ["g++","-std=c++17","-O2","-Ilib",str(HERE/"witness.cc"),"lib/resource_schedule.cc","-o","witness"]
             subprocess.run(compile_argv,cwd=root,check=True)
             result = subprocess.check_output(["./witness"],cwd=root,text=True)
-            entry.update(compiler=subprocess.check_output(["g++","--version"],text=True).splitlines()[0],
-                         binary_sha256=sha((root/"witness").read_bytes()), observations=result.splitlines())
+            entry.update(binary_sha256=sha((root/"witness").read_bytes()), observations=result.splitlines())
             # Assert each mechanism independently, including the two mutation arms.
             wrap = "extra_grants=0" if mode in ("corrected","relocate-only") else "extra_grants=8"
             alias = "second_grant=776" if mode in ("corrected","index-only") else "second_grant=none"
