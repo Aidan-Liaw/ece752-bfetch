@@ -56,7 +56,8 @@ def main():
         bad_crc[-8] ^= 1
         failures = [good + b'extra', good[:-1], bad_crc, gzip.compress(rec[:-1]),
                     gzip.compress(rec+b'\x01'), rec, gzip.compress(pc+b'\xfe\x00\x00'),
-                    gzip.compress(pc+b'\x03\x02\x00\x00'), gzip.compress(pc+b'\x00\x01\xff\x00')]
+                    gzip.compress(pc+b'\x03\x02\x00\x00'), gzip.compress(pc+b'\x00\x01\xff\x00'),
+                    gzip.compress(pc+bytes([3, 0, 0, 2, 1, 2])+struct.pack('<2Q', 1, 2))]
         for index, data in enumerate(failures):
             path.write_bytes(data)
             process = subprocess.run([out, path], capture_output=True)

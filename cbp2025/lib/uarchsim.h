@@ -49,12 +49,13 @@ class uarchsim_t {
     uint64_t retired_macros = 0, retired_conditional = 0, retired_conditional_misses = 0;
     Boundary sample_boundary() const;
     void sample_retirement(const db_t &inst, bool missed);
-    // A renamed source identifies one dynamic producer even after a younger WAW.
+    // Each source identifies the producing macro and its contributing result pieces.
     struct Operation {
         db_t inst;
         ExecuteInfo info;
         uint64_t seq, fetched, issued = MAX_CYCLE, completed_at = MAX_CYCLE;
         uint8_t piece;
+        uint64_t previous_result_piece = MAX_CYCLE;
         std::array<uint64_t, 3> producers{MAX_CYCLE, MAX_CYCLE, MAX_CYCLE};
         bool value_predicted = false, complete = false, retired = false;
         bool pred_taken = false, mispredicted = false;
@@ -71,6 +72,7 @@ class uarchsim_t {
     std::deque<Op> agen;
     std::map<uint64_t, std::vector<Op>> completions;
     std::array<uint64_t, RFSIZE> rename;
+    std::vector<std::pair<uint64_t, uint64_t>> macro_destinations; // (register, piece sequence)
     std::unique_ptr<resource_schedule> alu_lanes, ldst_lanes;
     std::unique_ptr<mem_bandwidth_t> mem_bw;
     cache_t L3, L2, L1;
@@ -98,6 +100,7 @@ class uarchsim_t {
     void train_bfetch(const Op &op);
     void writeback();
     void deliver_feedback();
+    void rename_operands(const Op &op);
     bool producer_ready(uint64_t seq) const;
     template<class PF> void issue_prefetches(PF &pf, CacheAccess kind);
     void observe(const char *event, uint64_t identity) const;

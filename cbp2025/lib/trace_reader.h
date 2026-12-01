@@ -781,6 +781,10 @@ struct TraceReader
         mTotalPieces = std::max<size_t>(1, pieces.size());
         // Callback identity represents a piece in one byte.
         if (mTotalPieces > UINT8_MAX) trace_read_error();
+        // One decoded control transfer must generate exactly one predictor lookup,
+        // update and redirect decision. Multi-output control instructions need a
+        // defined nonbranch-piece expansion before they can be modeled.
+        if (is_br(mInstr.mType) && mTotalPieces != 1) trace_read_error();
 
         nInstr++;
 

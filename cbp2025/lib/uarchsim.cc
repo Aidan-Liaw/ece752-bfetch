@@ -151,6 +151,30 @@ void uarchsim_t::observe(const char *event, uint64_t identity) const
    if (log_events) fprintf(stderr, "E %s %" PRIu64 " %" PRIu64 "\n", event, cycle, identity);
 }
 
+void uarchsim_t::rename_operands(const Op &op)
+{
+   const auto &inst = op->inst;
+   size_t n = 0;
+   for_each_source(inst, [&](uint64_t reg) { op->producers[n++] = rename[reg]; });
+   // Every sibling reads the entering map. Other registers written by this
+   // macro (e.g. post-index base writeback) remain independent results.
+   if (inst.D.valid && inst.D.log_reg != RFZERO) {
+      const auto reg = inst.D.log_reg;
+      assert(reg < RFSIZE);
+      for (auto it = macro_destinations.rbegin(); it != macro_destinations.rend(); ++it) {
+         if (it->first == reg) {
+            op->previous_result_piece = it->second;
+            break;
+         }
+      }
+      macro_destinations.emplace_back(reg, op->seq);
+   }
+   if (inst.is_last_piece) {
+      for (auto [reg, seq] : macro_destinations) rename[reg] = seq;
+      macro_destinations.clear();
+   }
+}
+
 void uarchsim_t::step(db_t *inst)
 {
    while (cycle < next_fetch || window.size() == WINDOW_SIZE || redirect || squash) next_cycle();
@@ -171,12 +195,7 @@ void uarchsim_t::step(db_t *inst)
    op->fetched = cycle;
    op->piece = next_piece;
    next_piece = inst->is_last_piece ? 0 : next_piece + 1;
-   size_t n = 0;
-   for_each_source(*inst, [&](uint64_t reg) { op->producers[n++] = rename[reg]; });
-   if (inst->D.valid && inst->D.log_reg != RFZERO) {
-      assert(inst->D.log_reg < RFSIZE);
-      rename[inst->D.log_reg] = op->seq;
-   }
+   rename_operands(op);
    if (VP_ENABLE) {
       auto req = value_request(op);
       const bool eligible = inst->D.valid && inst->D.log_reg != RFFLAGS && req.is_candidate;
@@ -236,9 +255,15 @@ void uarchsim_t::step(db_t *inst)
 
 bool uarchsim_t::producer_ready(uint64_t seq) const
 {
-   if (seq == MAX_CYCLE || seq < window.front()->seq) return true;
-   const auto &producer = window.at(seq - window.front()->seq);
-   return producer->complete || producer->value_predicted;
+   // The trace identifies whole source registers, without lane read masks.
+   // Wait for every piece contributing to that register's version. Retirement
+   // of a piece implies completion of it and all its older siblings.
+   while (seq != MAX_CYCLE && seq >= window.front()->seq) {
+      const auto &producer = window.at(seq - window.front()->seq);
+      if (!producer->complete && !producer->value_predicted) return false;
+      seq = producer->previous_result_piece;
+   }
+   return true;
 }
 
 // Only this issue predicate may compare trace addresses for unknown older stores.
