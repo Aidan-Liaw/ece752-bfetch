@@ -5,11 +5,12 @@ root=$(git rev-parse --show-toplevel)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 pin=0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb
-git -C "$root" show "$pin:cbp2025/cond_branch_predictor_interface.cc" > "$tmp/cond_branch_predictor_interface.cc"
+git -C "$root" archive "$pin" cbp2025 | tar -x -C "$tmp"
 for arm in checkpoint corrected; do
-    adapter="$tmp"
-    if [[ "$arm" == corrected ]]; then adapter="$root/cbp2025"; fi
-    "${CXX:-g++}" -std=c++17 -O2 -I"$adapter" -I"$root/cbp2025" \
+    adapter="$tmp/cbp2025"
+    flags=()
+    if [[ "$arm" == corrected ]]; then adapter="$root/cbp2025"; flags=(-DINTEGRATED); fi
+    "${CXX:-g++}" -std=c++17 -O2 "${flags[@]}" -I"$adapter" -I"$root/cbp2025" \
         "$root/remediation/simulator/tests/resolved_history.cc" -o "$tmp/check"
     echo "$arm"
     sha256sum "$tmp/check" | cut -d' ' -f1

@@ -11,29 +11,39 @@ int main(int argc, char **argv) {
     const bool interleaved = std::strcmp(argv[1], "interleaved") == 0;
     auto &p = cbp2016_tage_sc_l;
     const uint64_t a = 0x345670, b = a + 4;
+#ifdef INTEGRATED
+    beginCondDirPredictor();
+    auto lookup = [&](uint64_t pc) { return p.scratch.predict(pc, p.active_hist); };
+    auto &select = p.scratch;
+    auto &seed = p.active_hist.seed;
+#else
+    auto lookup = [&](uint64_t pc) { return p.lookahead_predict(pc, p.active_hist); };
+    auto &select = p;
+    auto &seed = Seed;
+#endif
     auto install = [&](uint64_t pc) {
-        p.lookahead_predict(pc, p.active_hist);
-        const auto index = p.LI ^ (p.LIB << 2);
+        lookup(pc);
+        const auto index = select.LI ^ (select.LIB << 2);
         auto &e = p.active_hist.ltable.at(index);
-        e.TAG = p.LTAG;
+        e.TAG = select.LTAG;
         e.confid = 15;
         e.NbIter = 32;
         e.CurrentIter = 1;
         e.age = 3;
-        e.dir = p.tage_pred;
+        e.dir = select.tage_pred;
         return index;
     };
     const auto index_a = install(a), index_b = install(b);
     if (index_a == index_b) return 2;
     const bool dir = get_cond_dir_prediction(0, 0, a, 0);
-    if (!p.LVALID || p.predloop != dir) return 2;
+    if (!select.LVALID || select.predloop != dir) return 2;
     if (interleaved) get_cond_dir_prediction(1, 0, b, 0);
     const auto count = p.pred_time_histories.size();
-    const uint64_t expected_seed = Seed;
+    const uint64_t expected_seed = seed;
     // Direct relookup must read state without changing the RNG, creating
     // a prediction checkpoint, or advancing either loop's history.
-    p.lookahead_predict(interleaved ? b : a, p.active_hist);
-    if (Seed != expected_seed || p.pred_time_histories.size() != count ||
+    lookup(interleaved ? b : a);
+    if (seed != expected_seed || p.pred_time_histories.size() != count ||
         p.active_hist.ltable.at(index_a).CurrentIter != 1 ||
         p.active_hist.ltable.at(index_b).CurrentIter != 1) return 2;
     spec_update(0, 0, a, InstClass::condBranchInstClass, dir, dir, dir ? a : a + 4);

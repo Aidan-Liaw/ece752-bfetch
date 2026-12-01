@@ -56,10 +56,10 @@ static void prediction_context() {
     b.cond = true;
     bf.tournament.global_pht[1] = 3;   // a lookup using newer history would say taken
     bf.confidence.jrs[bf.confidence.index(b.pc, 0)] = 5;
-    bf.on_branch_prediction(b.pc, true, false);
-    bf.on_branch_prediction(b.pc, true, false);
-    bf.on_branch_resolve(b, true);
-    bf.on_branch_resolve(b, true);
+    bf.on_branch_prediction(1, b.pc, true, false);
+    bf.on_branch_prediction(2, b.pc, true, false);
+    bf.on_branch_resolve(1, b, true);
+    bf.on_branch_resolve(2, b, true);
     CHECK(bf.stat_tournament_cond == 2 && bf.stat_tournament_correct == 0);
     CHECK(bf.tournament.global_pht[0] == 3 && bf.confidence.total[5] == 2);
     CHECK(bf.confidence.correct[5] == 0 && bf.predictions.empty());
@@ -67,13 +67,13 @@ static void prediction_context() {
     b = branch(0);
     b.indirect = true;
     b.next_pc = 0;
-    bf.on_branch_prediction(0, false, true);
-    bf.on_branch_prediction(0, false, true);
-    bf.on_branch_resolve(b, true);
-    bf.on_branch_resolve(b, true);
+    bf.on_branch_prediction(3, 0, false, true);
+    bf.on_branch_prediction(4, 0, false, true);
+    bf.on_branch_resolve(3, b, true);
+    bf.on_branch_resolve(4, b, true);
     CHECK(bf.indirect_total == 2 && bf.indirect_correct == 0);
-    bf.on_branch_prediction(0, false, true);
-    bf.on_branch_resolve(b, true);
+    bf.on_branch_prediction(5, 0, false, true);
+    bf.on_branch_resolve(5, b, true);
     CHECK(bf.indirect_total == 3 && bf.indirect_correct == 1);
     std::cout << "two in-flight dynamic instances score fetch-time tournament, PaCo and indirect target samples\n";
 }
