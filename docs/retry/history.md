@@ -59,6 +59,8 @@ The script checks input membership, parameters and counts, then produces the tab
 
 ## Pending CAE check on the original cohort
 
+The command sequence below records the historical proposal. Fresh campus replication now uses a pinned selected-16 plan and verified receipts. The loose-log comparison entry point rejects new inputs. [Protocol and commands](../../remediation/campaign/methodology.md)
+
 These commands are for an authorized x86-64 Linux compute allocation with the original corpus mounted. They run exactly three configurations on each of the archived sixteen traces. They were not executed against training traces in Cloud. The CPU runs are sequential, and a fresh result directory keeps prior runs intact. A single `cbp` build drives both oracle cases and the no-prefetch denominator. Keep the trace layout `<category>/<stem>.gz`. Set `TRACE_ROOT` to its absolute directory and `RESULT_ROOT` to a writable, persistent results directory before running. Start in the repository root with the reviewed extension present.
 
 ```bash
