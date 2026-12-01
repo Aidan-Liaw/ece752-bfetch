@@ -46,3 +46,5 @@ git diff 0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb -- cbp2025/lib/resource_schedu
 ```
 
 The scheduler prototype and both isolated binaries used GCC 14.2.0 and libstdc++ on x86-64 Linux. Differential event choices use fixed Mersenne Twister seeds 752, 2025 and 24301 and modulo operations on generator outputs. The dedicated historical oracle uses seed 752. Native traces use the simulator's reset defaults. All instruction/cycle counts cover the complete small input or specified prefix. The per-lane reference records accepted cycle sets per physical lane, computes each lane's first gap, and selects the minimum. It uses the expected response to evolve its state even if the implementation differs.
+
+The final integrated core also reaches the closed-form cycle count in every independent-ALU case. The same driver runs against the normally built `cbp2025/cbp`. [Integrated executable identity and counts](evidence/lane-throughput-integrated.txt)

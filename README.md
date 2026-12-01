@@ -1,5 +1,7 @@
 # ECE/CS 752 project: B-Fetch with modern branch predictors
 
+This branch contains the Task 3A shared simulator remediation. Historical experiment logs use the earlier timing model. The remediation report gives the supported build, revised event ordering, counter definitions, verification evidence and integration decision. [Task 3A report](remediation/simulator/README.md)
+
 ## Layout
 
 | Folder | Contents |
@@ -78,7 +80,7 @@ python scripts/sens_summary.py results/sens results/round1/runs.csv results/main
 |---|---|---|
 | `conf` | `-C 0.5`, `0.6`, `0.9` (v5 uses 0.75) | tournament, TAGE-SC-L, RUNLTS; the oracle never loses confidence |
 | `tables` | paper's `brtc=256,mht=128`, and `brtc=1024,mht=512` (v5 uses 4096 and 2048) | all four |
-| `bw` | `-W 10` and `-W 20` cycles per 64-byte block (v5 is unlimited) | no prefetching, stride and all four |
+| `bw` | `-W 10` and `-W 20` cycles per LLC block (128 bytes by default, v5 is unlimited) | no prefetching, stride and all four |
 
 By default it runs the 45 traces in `results/round1/candidates_headroom20.txt`, 1305 runs in total. `TRACES=all` runs all 105 traces, and `SETS="conf"` runs one sweep. The summary prints the v5 rows on the same traces as the reference point of each sweep.
 
