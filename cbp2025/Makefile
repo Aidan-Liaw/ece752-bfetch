@@ -23,13 +23,10 @@
 
 CC = g++
 OPT = -O3
-LIBS = -lcbp -lz
-#FLAGS = -std=c++11 -L./lib $(LIBS) $(OPT)
-FLAGS = -std=c++17 -L./lib $(LIBS) $(OPT)
 CPPFLAGS = -std=c++17 $(OPT)
 
 OBJ = cond_branch_predictor_interface.o my_cond_branch_predictor.o
-DEPS = cbp.h cond_branch_predictor_interface.h my_cond_branch_predictor.h lib/core_lookahead.h
+DEPS = cbp.h my_cond_branch_predictor.h lib/core_lookahead.h
 
 DEBUG=0
 ifeq ($(DEBUG), 1)
@@ -37,25 +34,31 @@ ifeq ($(DEBUG), 1)
 endif
 
 
-.PHONY: clean lib
+.PHONY: clean lib FORCE
 
 all: cbp cbp_runlts
 
-lib:
-	make -C $@ DEBUG=$(DEBUG)
+lib: lib/libcbp.a
 
-cbp: $(OBJ) | lib
-	$(CC) $(FLAGS) -o $@ $^
+# Let the submake check library dependencies on each invocation. Link again
+# when the actual archive timestamp changes.
+lib/libcbp.a: FORCE
+	$(MAKE) -C lib DEBUG=$(DEBUG)
+
+cbp: $(OBJ) lib/libcbp.a
+	$(CC) $(CPPFLAGS) -o $@ $^ -lz
+
+cond_branch_predictor_interface.o: cbp2016_tage_sc_l.h lib/sim_common_structs.h
 
 %.o: %.cc $(DEPS)
-	$(CC) $(FLAGS) -c -o $@ $<
+	$(CC) $(CPPFLAGS) -c -o $@ $<
 
 # The same simulator with RUNLTS (CBP2025 winner, from its workshop release) in place of TAGE-SC-L.
 RUNLTS_DIR = predictors/runlts
 RUNLTS_OBJ = $(RUNLTS_DIR)/cond_branch_predictor_interface.o $(RUNLTS_DIR)/my_cond_branch_predictor.o
 
-cbp_runlts: $(RUNLTS_OBJ) | lib
-	$(CC) $(FLAGS) -o $@ $^
+cbp_runlts: $(RUNLTS_OBJ) lib/libcbp.a
+	$(CC) $(CPPFLAGS) -o $@ $^ -lz
 
 $(RUNLTS_DIR)/%.o: $(RUNLTS_DIR)/%.cc $(RUNLTS_DIR)/my_cond_branch_predictor.h lib/core_lookahead.h
 	$(CC) $(CPPFLAGS) -I. -c -o $@ $<
