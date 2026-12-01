@@ -1,5 +1,7 @@
 # ECE/CS 752 project: B-Fetch with modern branch predictors
 
+New experiments use the [campaign guide](remediation/campaign/README.md). It includes a bounded local runner, CHTC staging and a campus transport smoke test. Architectural collection is gated on simulator and predictor validation. The original commands, logs and numbers below document historical work. The main driver now requires a pinned campaign plan.
+
 ## Layout
 
 | Folder | Contents |
@@ -61,7 +63,7 @@ python scripts/main_summary.py results/round1/runs.csv results/main_v1/runs.csv 
 python scripts/report_numbers.py results/main_v1/summary.csv
 ```
 
-`v5` is the main run: the paper's per-load filter with no probes (`probe=0`, the default), started with `ORACLE_EXTRA=shadow=1` so the oracle runs also score TAGE-SC-L, plus `scripts/run_shadow_v5.sh` for RUNLTS. `v1` and `v2` let one blocked filter candidate in 16 or 64 through as a probe, which is not in the paper, and are kept only as a diagnostic. All runs reuse the RUNLTS-only runs of `v1`. Several copies of `run_main.sh` can share a batch, since a run whose `.tmp` log exists is left to the copy that started it.
+`v5` is the main run: the paper's per-load filter with no probes (`probe=0`, the default), started with `ORACLE_EXTRA=shadow=1` so the oracle runs also score TAGE-SC-L, plus `scripts/run_shadow_v5.sh` for RUNLTS. `v1` and `v2` let one blocked filter candidate in 16 or 64 through as a probe, which is not in the paper, and are kept only as a diagnostic. All runs reuse the RUNLTS-only runs of `v1`. The historical driver treated a leftover `.tmp` as a claim. The audit demonstrated missed jobs after interruption.
 
 Results of `v5`, the main run, on all 105 traces: the paper's per-load filter stops 86% of B-Fetch's candidates on the median trace, so B-Fetch slows no trace by more than 1% but the oracle gains at least 5% on only 5 traces (fp_1, infra_1, infra_5, infra_7, int_21). On those, the tournament predictor keeps 38% of the oracle's gain on average, TAGE-SC-L 42% and RUNLTS 44%. Only 38% of B-Fetch's predicted addresses fall in the right block.
 
