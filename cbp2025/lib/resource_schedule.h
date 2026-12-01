@@ -39,6 +39,7 @@ private:
    uint64_t available_cycle(uint64_t start_cycle, uint64_t max_delta) const;
 
 public:
+   uint64_t lane_count() const { return width; }
    explicit resource_schedule(uint64_t width);
    uint64_t schedule(uint64_t start_cycle, uint64_t max_delta = MAX_CYCLE);
    uint64_t try_schedule(uint64_t try_cycle) const;

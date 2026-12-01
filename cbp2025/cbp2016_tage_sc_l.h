@@ -1439,13 +1439,8 @@ class CBP2016_TAGE_SC_L
         // checkpointed history. Can be accesed using the inst-id(seq_no/piece)
         std::unordered_map<uint64_t/*key*/, cbp_hist_t/*val*/> pred_time_histories;
 
-        CBP2016_TAGE_SC_L (void)
-        {
-            setup();
-#ifdef PRINTSIZE
-            predictorsize ();
-#endif
-        }
+        // Begin the modeled experiment explicitly, after configuration validation.
+        CBP2016_TAGE_SC_L() = default;
 
         void setup()
         {
@@ -1454,6 +1449,9 @@ class CBP2016_TAGE_SC_L
             pred_time_histories.clear();
             loop_events.clear();
             init_histories(active_hist);
+#ifdef PRINTSIZE
+            predictorsize();
+#endif
         }
 
         void terminate()

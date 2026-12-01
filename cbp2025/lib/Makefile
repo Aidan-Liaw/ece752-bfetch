@@ -34,7 +34,7 @@ ifeq ($(DEBUG), 1)
 	DEBUG_FLAGS = -ggdb3
 endif
 
-OBJ = cbp.o my_value_predictor.o parameters.o uarchsim.o cache.o bp.o resource_schedule.o gzstream.o
+OBJ = cbp.o campaign.o measurement.o my_value_predictor.o parameters.o uarchsim.o cache.o bp.o resource_schedule.o gzstream.o
 all: libcbp.a
 
 COMPILE_CMD = $(CC) $(DEBUG_FLAGS) $(CPPFLAGS) $(CXXFLAGS) $(FLAGS)

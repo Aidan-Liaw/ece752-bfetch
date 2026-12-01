@@ -35,6 +35,7 @@ class mem_bandwidth_t {
     uint64_t next_slot = 0;
 public:
     uint64_t requests = 0, queued_cycles = 0;
+    uint64_t cycles_per_block() const { return period; }
     explicit mem_bandwidth_t(uint64_t cycles_per_block);
     uint64_t reserve(uint64_t cycle);
 };
@@ -62,6 +63,10 @@ public:
     uint64_t next_event_cycle() const;
     bool is_resident(uint64_t address) const;
     void stats() const;
+    struct Geometry { uint64_t bytes, ways, block_bytes, latency_cycles; };
+    Geometry geometry() const { return {lines.size() * blocksize, assoc, blocksize, latency}; }
+    bool prefetch_fill_lru() const { return pf_fill_lru; }
+    uint64_t buffered_probe_feedback() const;
     void enable_pf_tracking() { track_pf = true; }
     void set_mem_bandwidth(mem_bandwidth_t *bw) { mem_bw = bw; }
     void set_pf_fill_lru(bool lru) { pf_fill_lru = lru; }
@@ -75,6 +80,7 @@ public:
         uint64_t data_timely = 0, data_late = 0;
         uint64_t probe_first_load = 0, probe_first_store = 0, probe_first_forwarded = 0;
         uint64_t probe_data_timely = 0, probe_data_late = 0;
+        uint64_t memory_requests = 0, memory_read_bytes = 0, memory_wait_cycles = 0;
         uint64_t probe_redundant = 0, probe_mem_requests = 0, probe_mem_wait = 0;
         uint64_t demand_completed = 0, demand_lat_sum = 0, pending_lookups = 0, probe_pending_lookups = 0;
     };

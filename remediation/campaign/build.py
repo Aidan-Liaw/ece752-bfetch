@@ -17,7 +17,11 @@ def capture(args, env, cwd=None):
     return subprocess.check_output(args, env=env, cwd=cwd, text=True).strip()
 
 
-def build_revision(repo, revision, predictor, assets, out, tool_path):
+def build_revision(repo, revision, predictor, assets, out, tool_path, lookaheads=None):
+    possible = {"oracle", "tournament", predictor}
+    admitted = sorted(possible) if lookaheads is None else sorted(lookaheads)
+    require(admitted and len(admitted) == len(set(admitted)) and set(admitted) <= possible,
+            "invalid lookahead admissions for linked core")
     hexdigest(revision, 40, "full source commit")
     require(git(repo, "rev-parse", revision + "^{commit}") == revision, "not a commit")
     tree = git(repo, "rev-parse", revision + "^{tree}")
@@ -40,8 +44,9 @@ def build_revision(repo, revision, predictor, assets, out, tool_path):
         build_log = base / "build.log"
         with build_log.open("wb") as log:
             subprocess.run(compile_argv, env=env, cwd=src, stdout=log, stderr=subprocess.STDOUT, check=True)
-        linked = capture(link_argv, env, src)
-        (base / "link.log").write_text(linked + "\n", encoding="utf-8")
+        with (base / "link.log").open("wb") as log:
+            subprocess.run(link_argv, env=env, cwd=src, stdout=log, stderr=subprocess.STDOUT, check=True)
+        linked = (base / "link.log").read_text(encoding="utf-8")
         binary = src / "simulator"
         elf = capture(["readelf", "-hlWd", binary], env)
         require("Advanced Micro Devices X86-64" in elf and "(NEEDED)" not in elf and "INTERP" not in elf,
@@ -79,7 +84,7 @@ def build_revision(repo, revision, predictor, assets, out, tool_path):
         receipt = {"source_revision": revision, "source_tree": tree, "clean": True, "sha256": sha,
                    "bytes": size, "recipe": recipe, "toolchain": toolchain, "dependencies": deps,
                    "target": "linux-x86_64", "linkage": "static-elf",
-                   "core_family": predictor, "capabilities": sorted(["oracle", "tournament", predictor]), "gate_evidence": {}}
+                   "core_family": predictor, "capabilities": admitted, "gate_evidence": {}}
         validate_build(receipt, "architecture", executable=False)
         publish_json(out, receipt)
 
@@ -89,11 +94,13 @@ if __name__ == "__main__":
     parser.add_argument("--repo", type=Path, default=REPO)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--predictor", choices=["tage-sc-l", "runlts"], required=True)
+    parser.add_argument("--admit-lookahead", nargs="+", choices=["oracle", "tournament", "tage-sc-l", "runlts"],
+                        help="limit reviewed capabilities independently of the compiled core")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--tool-path", default=os.defpath, help="explicit native build-tool PATH")
     args = parser.parse_args()
     try:
-        build_revision(args.repo, args.revision, args.predictor, args.assets, args.out, args.tool_path)
+        build_revision(args.repo, args.revision, args.predictor, args.assets, args.out, args.tool_path, args.admit_lookahead)
     except (ValueError, OSError, subprocess.CalledProcessError) as err:
         sys.exit(str(err))

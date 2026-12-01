@@ -248,6 +248,9 @@ void cache_t::tag_lookup(uint64_t cycle, Request req, Ready ready, Lookup lookup
     } else {
         const auto start = mem_bw ? mem_bw->reserve(cycle) : cycle;
         trace("MEM", cycle, req, req, start);
+        ++count.memory_requests;
+        count.memory_read_bytes += blocksize;
+        count.memory_wait_cycles += start - cycle;
         count.probe_mem_requests += req.probe;
         if (req.probe) count.probe_mem_wait += start - cycle;
         returned(after(start, MAIN_MEMORY_LATENCY));
@@ -308,6 +311,11 @@ uint64_t cache_t::untouched_probes(bool resident) const {
     return n;
 }
 
+uint64_t cache_t::buffered_probe_feedback() const {
+    return std::count_if(feedback.begin(), feedback.end(),
+                         [](const PrefetchFeedback &f) { return f.probe; });
+}
+
 void cache_t::stats() const {
     const auto ratio = [](uint64_t n, uint64_t d) { return d ? double(n) / d : 0.0; };
     printf("\taccesses   = %lu\n", count.accesses);
@@ -337,9 +345,7 @@ void cache_t::stats() const {
         printf("Retry L1 unresolved resident :%lu\n", untouched_probes(true));
         printf("Retry L1 unresolved pending :%lu\n", untouched_probes(false));
         printf("Retry L1 unresolved lookup :%lu\n", count.probe_pending_lookups);
-        const auto undelivered_probes = std::count_if(feedback.begin(), feedback.end(),
-            [](const PrefetchFeedback &f) { return f.probe; });
-        printf("Retry L1 undelivered feedback :%lu\n", uint64_t(undelivered_probes));
+        printf("Retry L1 undelivered feedback :%lu\n", buffered_probe_feedback());
         printf("\tundelivered B-Fetch feedback = %zu\n", feedback.size());
     }
     if (!next_level) {

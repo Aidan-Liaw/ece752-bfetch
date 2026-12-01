@@ -14,6 +14,8 @@
 #include <cstdio>
 #include <deque>
 #include <unordered_set>
+#include <map>
+#include <string>
 #include <vector>
 #include "sim_common_structs.h"
 #include "core_lookahead.h"
@@ -159,6 +161,7 @@ public:
         bool per_load_filter = true;
         int filter_init = 2;          // each of the three counters
         int filter_threshold = FILTER_THRESHOLD;   // a load is allowed while its three counters sum to at least this
+        uint64_t probe_phase = 0;
         uint64_t probe_period = 0;         // 0 as in the paper; N lets one blocked candidate in N through
         BFetchTrainingPolicy training_policy = BFetchTrainingPolicy::Retirement;
         WalkRegisterInputs registers;
@@ -184,6 +187,9 @@ public:
             ((c.predictor == LookaheadPredictor::Core || c.shadow) && !core_lookahead) ||
             (c.shadow && c.predictor != LookaheadPredictor::Oracle))
             throw std::invalid_argument("invalid B-Fetch configuration");
+        if ((c.probe_period == 0 && c.probe_phase != 0) ||
+            (c.probe_period != 0 && c.probe_phase >= c.probe_period))
+            throw std::invalid_argument("invalid retry phase");
         if (c.shadow && !core_lookahead->supports_isolated_observation())
             throw std::invalid_argument("shadow scoring requires an observer-isolated predictor adapter");
         if (walk && (mode == LookaheadPredictor::Core || shadow)) core->end();
@@ -198,7 +204,7 @@ public:
         filter_init = c.filter_init;
         filter_threshold = c.filter_threshold;
         probe_period = c.probe_period;
-        probe_phase = 0;
+        initial_probe_phase = probe_phase = c.probe_phase;
         shadow = c.shadow != 0 && c.predictor == LookaheadPredictor::Oracle && core_lookahead != nullptr;
         shadow_fresh = shadow && c.shadow == 2;
         for (auto &t : filter) t.fill(static_cast<uint8_t>(c.filter_init));
@@ -275,9 +281,10 @@ public:
 
     // Width and history can leave several dynamic instances of the same PC in flight.
     // Save precisely the choices, indices and confidence level observed at prediction.
-    void on_branch_prediction(uint64_t pc, bool cond, bool indirect)
+    void on_branch_prediction(uint64_t seq, uint64_t pc, bool cond, bool indirect)
     {
         BranchSample sample{};
+        sample.seq = seq;
         sample.pc = pc;
         if (cond) {
             sample.direction = tournament.observe(ghist, tournament.local_history(pc));
@@ -288,7 +295,7 @@ public:
         predictions.push_back(sample);
     }
 
-    void train_branch(uint64_t pc, uint64_t target, bool taken, InstClass cls, bool vote)
+    void train_branch(uint64_t seq, uint64_t pc, uint64_t target, bool taken, InstClass cls, bool vote)
     {
         BranchRecord r;
         r.pc = pc;
@@ -296,13 +303,13 @@ public:
         r.taken = taken;
         r.cond = is_cond_br(cls);
         r.indirect = is_uncond_ind_br(cls);
-        on_branch_resolve(r, vote == taken);
+        on_branch_resolve(seq, r, vote == taken);
     }
 
     // The configured in-order publication point consumes each fetch sample once.
-    void on_branch_resolve(const BranchRecord &b, bool core_correct)
+    void on_branch_resolve(uint64_t seq, const BranchRecord &b, bool core_correct)
     {
-        if (predictions.empty() || predictions.front().pc != b.pc)
+        if (predictions.empty() || predictions.front().seq != seq || predictions.front().pc != b.pc)
             throw std::logic_error("B-Fetch prediction and resolution differ");
         const auto sample = predictions.front();
         predictions.pop_front();
@@ -412,6 +419,45 @@ public:
     }
 
     uint64_t get_oldest_pf_cycle() const { return queue.empty() ? MAX_CYCLE : queue.front().cycle_generated; }
+
+    Config configuration() const
+    {
+        Config c;
+        c.predictor = mode;
+        c.training_policy = training_policy();
+        c.conf_threshold = conf_threshold;
+        c.max_depth = depth_limit;
+        c.brtc_entries = static_cast<int>(brtc.size());
+        c.mht_entries = static_cast<int>(mht.size());
+        c.lookahead_width = la_width;
+        c.per_load_filter = use_filter;
+        c.filter_init = filter_init;
+        c.filter_threshold = filter_threshold;
+        c.probe_period = probe_period;
+        c.probe_phase = initial_probe_phase;
+        c.shadow = shadow_fresh ? 2 : static_cast<int>(shadow);
+        return c;
+    }
+
+    // These sets observe only recoveries and subsequent passes within the ROI.
+    void begin_recovery_window() { recovered_pcs.clear(); awaiting_allowed.clear(); }
+    uint64_t recovered_count() const { return recovered_pcs.size(); }
+    uint64_t later_allowed_count() const { return recovered_pcs.size() - awaiting_allowed.size(); }
+    uint64_t retry_phase() const { return probe_phase; }
+    uint64_t pending_probes() const {
+        return std::count_if(queue.begin(), queue.end(), [](const Prefetch &p) { return p.probe; });
+    }
+    uint64_t putbacks() const { return stat_put_back; }
+    std::map<std::string, uint64_t> cumulative_metrics() const {
+        const uint64_t blocked = stat_filtered + stat_probes;
+        return {{"bfetch_issued", stat_issued}, {"blocked_candidates", blocked},
+                {"retry_opportunities", probe_period ? blocked : 0},
+                {"retry_eligible", stat_probes}, {"retry_recent_duplicates", stat_probe_dup_recent},
+                {"retry_queue_duplicates", stat_probe_dup_queue}, {"retry_queue_full", stat_probe_queue_full},
+                {"retry_queued", stat_probe_queued}, {"retry_expired", stat_probe_expired},
+                {"retry_issued", stat_probe_issued}, {"retry_ldst_putbacks", stat_probe_put_back},
+                {"retry_useful", stat_probe_useful}, {"retry_unused", stat_probe_unused}};
+    }
 
     void print_stats() const
     {
@@ -530,7 +576,7 @@ private:
     WalkRegisterInputs registers;
 
     struct BranchSample {
-        uint64_t pc;
+        uint64_t seq, pc;
         TournamentPredictor::Prediction direction;
         PathConfidence::Observation confidence;
         std::optional<uint64_t> target;
@@ -546,6 +592,7 @@ private:
     std::vector<BrTCEntry> brtc;
     std::vector<MHTEntry> mht;
     std::array<std::array<uint8_t, FILTER_ENTRIES>, 3> filter;
+    uint64_t initial_probe_phase = 0;
     uint64_t probe_phase = 0;   // number of blocked candidates since last eligibility
 
     std::array<std::optional<RegWrite>, 32> arf{};

@@ -39,7 +39,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "operand_readiness.h"
 #include "parameters.h"
 
-uarchsim_t::uarchsim_t()
+uarchsim_t::uarchsim_t(bool campaign)
       :L3(L3_SIZE, L3_ASSOC, L3_BLOCKSIZE, L3_LATENCY, (cache_t *)NULL)
       ,L2(L2_SIZE, L2_ASSOC, L2_BLOCKSIZE, L2_LATENCY, &L3)
       ,L1(L1_SIZE, L1_ASSOC, L1_BLOCKSIZE, L1_LATENCY, &L2)
@@ -68,7 +68,7 @@ uarchsim_t::uarchsim_t()
       mem_bw = std::make_unique<mem_bandwidth_t>(MEM_CYCLES_PER_BLOCK);
       L3.set_mem_bandwidth(mem_bw.get());
    }
-   if (BFETCH_ENABLE)
+   if (BFETCH_ENABLE || campaign)
    {
       BFetch::Config c;
       c.predictor = static_cast<LookaheadPredictor>(BFETCH_PRED);
@@ -80,6 +80,7 @@ uarchsim_t::uarchsim_t()
       c.per_load_filter = BFETCH_FILTER;
       c.filter_init = BFETCH_FILTER_INIT;
       c.filter_threshold = BFETCH_FILTER_THRESHOLD;
+      c.probe_phase = BFETCH_PROBE_PHASE;
       c.probe_period = BFETCH_PROBE_PERIOD;
       c.shadow = BFETCH_SHADOW;
       c.training_policy = BFETCH_TRAINING_POLICY;
@@ -207,11 +208,10 @@ void uarchsim_t::step(db_t *inst)
    if (branch) {
       op->pred_taken = !is_cond_br(inst->insn_class) || (inst->is_taken != op->mispredicted);
       if (BP.history_policy() == CoreHistoryPolicy::CbpFetch)
-         BP.resolve_history(op->seq, op->piece, inst->pc, inst->insn_class,
-                            inst->is_taken, op->pred_taken, inst->next_pc);
+         publish_history(op);
       branches.push_back(op);
       if (BFETCH_ENABLE) {
-         bfetch.on_branch_prediction(inst->pc, is_cond_br(inst->insn_class), is_uncond_ind_br(inst->insn_class));
+         bfetch.on_branch_prediction(op->seq, inst->pc, is_cond_br(inst->insn_class), is_uncond_ind_br(inst->insn_class));
          assert(brecs && !brecs->empty() && brecs->front().pc == inst->pc);
          const size_t depth = std::min<size_t>(brecs->size(), std::max<uint64_t>(1, BFETCH_MAX_DEPTH));
          op->trace_context = std::make_shared<std::deque<BranchRecord>>(brecs->begin(), brecs->begin() + depth);
@@ -361,6 +361,20 @@ void uarchsim_t::address_ready(const Op &op)
    }
 }
 
+void uarchsim_t::publish_history(const Op &op)
+{
+   const auto &i = op->inst;
+   observe("CORE_HISTORY", op->seq);
+   BP.resolve_history(op->seq, op->piece, i.pc, i.insn_class, i.is_taken, op->pred_taken, i.next_pc);
+}
+
+void uarchsim_t::train_bfetch(const Op &op)
+{
+   const auto &i = op->inst;
+   observe("BF_TRAIN", op->seq);
+   bfetch.train_branch(op->seq, i.pc, i.next_pc, i.is_taken, i.insn_class, op->pred_taken);
+}
+
 void uarchsim_t::writeback()
 {
    auto due = completions.find(cycle);
@@ -384,14 +398,14 @@ void uarchsim_t::writeback()
    while (!branches.empty() && branches.front()->complete) {
       auto op = branches.front();
       branches.pop_front();
-      const auto &i = op->inst;
       if (BP.history_policy() == CoreHistoryPolicy::ResolvedPrefix)
-         BP.resolve_history(op->seq, op->piece, i.pc, i.insn_class, i.is_taken, op->pred_taken, i.next_pc);
+         publish_history(op);
       if (BFETCH_ENABLE && bfetch.training_policy() == BFetchTrainingPolicy::ResolvedPrefix)
-         bfetch.train_branch(i.pc, i.next_pc, i.is_taken, i.insn_class, op->pred_taken);
+         train_bfetch(op);
    }
    for (const auto &op : ops) {
       observe("COMPLETE", op->seq);
+      if (is_cond_br(op->inst.insn_class)) observe("PRED_TRAIN", op->seq);
       notify_instr_execute_resolve(op->seq, op->piece, op->inst.pc, op->pred_taken, op->info, cycle);
    }
    completions.erase(due);
@@ -409,13 +423,14 @@ void uarchsim_t::retire()
       if (BFETCH_ENABLE) {
          const auto &i = op->inst;
          if (is_br(i.insn_class) && bfetch.training_policy() == BFetchTrainingPolicy::Retirement)
-            bfetch.train_branch(i.pc, i.next_pc, i.is_taken, i.insn_class, op->pred_taken);
+            train_bfetch(op);
          bfetch.on_commit(i.pc, op->info);
       }
       if (VP_ENABLE && !VP_PERFECT)
          updatePredictor(op->seq, op->info.mem_va.value_or(0xdeadbeef),
                          op->info.dec_info.dst_reg_info == RFFLAGS ? 0xdeadbeef : op->info.dst_reg_value.value_or(0xdeadbeef),
                          op->completed_at - op->issued);
+      if (op->inst.is_last_piece) sample_retirement(op->inst, op->mispredicted);
    }
    while (!stores.empty() && stores.front()->retired && !stores.front()->outstanding)
       stores.pop_front();

@@ -381,6 +381,9 @@ class StridePrefetcher
         }
     }
 
+    uint64_t issued() const { return stat_issued; }
+    uint64_t putbacks() const { return stat_put_back; }
+
     void print_stats()
     {
         std::cout << "Num Trainings :" << std::dec << stat_trainings  <<std::endl;

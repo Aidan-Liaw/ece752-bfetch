@@ -23,7 +23,7 @@
 
 CC = $(CXX)
 OPT = -O3
-LIBS = -lz
+LIBS = -lz $(shell pkg-config --static --libs libcrypto)
 FLAGS = -std=c++17 $(OPT)
 COMPILE_CMD = $(CC) $(DEBUG_FLAGS) $(CPPFLAGS) $(CXXFLAGS) $(FLAGS) -I.
 LINK_CMD = $(CC) $(DEBUG_FLAGS) $(CXXFLAGS) $(OPT) $(LDFLAGS)

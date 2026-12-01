@@ -13,7 +13,7 @@ The primary comparison is period 64 versus period zero for each eligible lookahe
 
 ## Model and observation identity
 
-Version 2 binds every effective knob, including these selectors, in the canonical run digest. The plan commits the exact matrix, trace hashes, addresses of executable bytes, source revision/tree, static dependencies, effective command and review evidence. Report, plan and analysis versions are respectively `bfetch-report-v2`, `bfetch-plan-v2`, `bfetch-analysis-v2`. Receipt and transfer-envelope semantics retain their existing version. Report fields and endpoint checks are specified in the [metric dictionary](../campaign/report-contract.md).
+Version 2 binds every effective knob, including these selectors, in the canonical run digest. The plan commits the exact matrix, trace and executable hashes, source revision/tree, static dependencies, effective command and review evidence. Report, plan and analysis versions are respectively `bfetch-report-v2`, `bfetch-plan-v2`, `bfetch-analysis-v2`. Receipt and transfer-envelope semantics retain their existing version. Report fields and endpoint checks are specified in the [metric dictionary](../campaign/report-contract.md).
 
 | Selector | Primary | Other supported settings and constraints |
 |---|---|---|
@@ -26,7 +26,7 @@ Version 2 binds every effective knob, including these selectors, in the canonica
 
 ## Candidate build and bundled validation
 
-From a clean checkout containing the chosen full source SHA, with GNU make, a C++17 compiler, binutils, static zlib and libcrypto available. Keep scratch outside the checkout. Files in the content-addressed store use their full SHA-256 as basename.
+From a clean checkout containing the chosen full source SHA, with GNU make, a C++17 compiler, binutils, static zlib and libcrypto available. Keep scratch outside the checkout. If only some lookahead families are candidates, specify e.g. `--admit-lookahead oracle tournament` on the build command and the same families on the protocol command. This changes the attestation and keeps the independent linked-core gate. Files in the content-addressed store use their full SHA-256 as basename.
 
 ```bash
 set -euo pipefail
@@ -75,7 +75,27 @@ python3 "$C/condor.py" prepare "$W/smoke-plan.json" "$W/assets" "$TRIAL/stage" -
 (cd "$TRIAL/stage" && condor_submit -dry-run "$TRIAL/site.ads" campaign.sub)
 ```
 
-Use the one-job submission, event log, history and collection in the CHTC guide with this stage, `$W/smoke-plan.json` and `$W/assets`. Record actual eviction/restart, retrieved output hashes, resource and filesystem behavior on the intended facility. Set memory and disk requests from measured process and scratch peaks with site headroom. This work performed no campus submission.
+After site authorization, the following Bash function submits and collects the exact staged jobs on the assigned CHTC access point. Use the real scheduler history as the collector's completion evidence. Register the expected plan ID and the selected supervisor revision on the trusted host before transport. Record eviction/restart, returned stream hashes, resource and filesystem behavior at the intended site. This work performed no campus submission.
+
+```bash
+submit_and_collect() (
+  set -euo pipefail
+  plan=$1 stage=$2 results=$3 count=$4
+  cd "$stage"
+  test "$(wc -l < jobs.txt)" -eq "$count"
+  condor_submit -dry-run site.ads campaign.sub
+  condor_submit -maxjobs "$count" -terse campaign.sub > submission.txt
+  cluster=$(cut -d. -f1 < submission.txt)
+  [[ "$cluster" =~ ^[0-9]+$ ]]
+  condor_wait -wait "$SITE_TIMEOUT" "logs/$cluster.events"
+  condor_history "$cluster" -attributes ClusterId,ProcId,JobStatus,ExitBySignal,ExitCode,BfetchSubmissionId,BfetchPacket,MemoryUsage,DiskUsage,RemoteWallClockTime,BytesSent,BytesRecvd,NumJobStarts \
+    -json > "logs/$cluster.history.json"
+  python3 "$C/condor.py" collect "$plan" "$W/assets" "$stage" "$results"
+  python3 "$C/runner.py" status "$plan" "$results" --assets "$W/assets"
+)
+# Future authorized transport smoke. Inputs are absolute paths.
+submit_and_collect "$W/smoke-plan.json" "$TRIAL/stage" "$TRIAL/chtc-results" 1
+```
 
 After architecture and site review, on a trusted campus host bind validated code, a frozen independent 105-trace inventory, the prescribed eight pilot cells and the signed-off analytical plan. The pilot planner only stages its two selected traces. Inventory enrollment reads the already authorized campus dataset locally.
 
@@ -96,7 +116,17 @@ python3 "$C/analysis.py" --plan "$W/pilot-plan.json" --expect-id "$REGISTERED_PI
   --results "$W/pilot-results" --assets "$W/assets" --out "$W/pilot-analysis"
 ```
 
-For a CHTC pilot, use the same reviewed plan and registered inputs with `condor.py prepare` and the profiled job resources, size and timeout. Check expanded ads and the exact job count, collect each returned group against real terminal history, compare raw streams with matching CAE results, retain failures and re-run `status`. Gate full-population collection on eight complete cells, independent review of modeled events, site resources, trace availability and authorization. Produce a new reviewed scope covering exactly the primary rows.
+For the future authorized CHTC pilot, stage two sequential groups of four conditions when the resource profile supports that duration. The previous function uses absolute paths and the `SITE_TIMEOUT` chosen from site walltime and queue limits.
+
+```bash
+python3 "$C/condor.py" prepare "$W/pilot-plan.json" "$W/assets" "$TRIAL/pilot-stage" \
+  --group-size 4 --memory-mib "$MEM_MIB" --disk-mib "$DISK_MIB" --timeout "$TIMEOUT"
+submit_and_collect "$W/pilot-plan.json" "$TRIAL/pilot-stage" "$TRIAL/chtc-pilot" 2
+python3 "$C/analysis.py" --plan "$W/pilot-plan.json" --expect-id "$REGISTERED_PILOT_ID" \
+  --results "$TRIAL/chtc-pilot" --assets "$W/assets" --out "$TRIAL/chtc-pilot-analysis"
+```
+
+Compare each run's raw streams with the same frozen CAE run. Retain failed attempts and use `--resume-from` against the existing import store for the next stage. Gate full-population collection on eight complete cells, independent review of modeled events, site resources, trace availability and authorization. Produce a new reviewed scope covering exactly the primary rows.
 ## Observed orchestration and offline transport
 
 The clean supervisor at `18ea249137b4b8cc0f3830dfc5168e6265ff8557` passed 50 Python tests with the actual HTCondor bindings for submit/worker tests and the profiler's child-RSS test. The controlled demonstration sealed campaign `b0754749217f09fde63c9f27af432b8698bd2f4e2c8b223074ec3c820c8da47f`. HTCondor expanded two groups, one per bundled trace. Each of the eight required cells passed local execution and standalone worker replay; the two acquisition paths produced identical stdout and stderr for each cell. The injected group failure was rejected, valid members survived import and the fresh retry recovered the missing member. Synthetic counters exercise transport, accounting faults and paired analysis. Verification evidence includes the class ads, transfer packets, termination witnesses, local and imported attempt receipts, individually hashed streams and table digests. [Offline evidence](evidence/campaign-v2-offline.tar.gz)

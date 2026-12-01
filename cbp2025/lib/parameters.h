@@ -81,6 +81,7 @@ extern uint64_t BFETCH_LA_WIDTH;        // branches the lookahead follows per cy
 extern bool BFETCH_FILTER;              // per-load prefetch filter on/off
 extern uint64_t BFETCH_FILTER_INIT;     // initial value of each per-load filter counter
 extern uint64_t BFETCH_FILTER_THRESHOLD;  // a load may prefetch while its three counters sum to at least this
+extern uint64_t BFETCH_PROBE_PHASE;
 extern uint64_t BFETCH_PROBE_PERIOD;    // one blocked candidate in this many still goes out, 0 for none
 extern uint64_t BFETCH_SHADOW;          // oracle lookahead also scores the core predictor: 1 with register
                                         // values from the lookahead start, 2 with true values along the path

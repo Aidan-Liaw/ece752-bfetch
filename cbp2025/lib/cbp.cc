@@ -38,6 +38,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "resource_schedule.h"
 #include "uarchsim.h"
 #include "parameters.h"
+#include "campaign.h"
+#include "predictor_policy.h"
 
 uarchsim_t *sim;
 
@@ -117,7 +119,9 @@ int parseargs(int argc, char **argv)
       if (option == "-N") { PREFETCHER_ENABLE = false; continue; }
       if (i == argc) invalid(option + " missing argument", "");
       const std::string arg = argv[i++];
-      if (option == "-W") MEM_CYCLES_PER_BLOCK = decimal(option, arg, 0, UINT32_MAX);
+      if (option == "--core-history") CORE_HISTORY_POLICY = core_history_policy(arg);
+      else if (option == "--bfetch-training") BFETCH_TRAINING_POLICY = bfetch_training_policy(arg);
+      else if (option == "-W") MEM_CYCLES_PER_BLOCK = decimal(option, arg, 0, UINT32_MAX);
       else if (option == "-L") BFETCH_MAX_DEPTH = decimal(option, arg, 0, BFetch::MAX_DEPTH_LIMIT);
       else if (option == "--memory-disambiguation") {
          auto policy = parse_memory_disambiguation(arg);
@@ -173,6 +177,7 @@ int parseargs(int argc, char **argv)
          invalid("cache geometry", "a lower-level block must cover an upper-level fill");
       if (BFETCH_SHADOW && (!BFETCH_ENABLE || BFETCH_PRED != 0))
          invalid("shadow mode", "requires oracle lookahead");
+      validate_predictor_policies(CORE_HISTORY_POLICY, BFETCH_ENABLE, BFETCH_PRED == 2, BFETCH_SHADOW != 0);
       return i;
    } else {
      printf("usage:\t%s\n"
@@ -204,36 +209,30 @@ int parseargs(int argc, char **argv)
   }
 }
 
-int main(int argc, char ** argv)
+static int simulate(int argc, char **argv)
 {
-  int i = parseargs(argc, argv);
-  TraceReader reader(argv[i]);
-
-  // Need to create simulator after parsing arguments (for global parameters).
-  try {
-     sim = new uarchsim_t;
-  } catch (const std::exception &error) {
-     fprintf(stderr, "Simulator configuration: %s\n", error.what());
-     return EXIT_FAILURE;
+  std::unique_ptr<Campaign> campaign;
+  std::unique_ptr<TraceReader> input;
+  if (argc > 1 && std::string_view(argv[1]) == "--campaign-input") {
+     campaign = std::make_unique<Campaign>(argc, argv);
+     input = std::make_unique<TraceReader>(campaign->trace());
+  } else {
+     int i = parseargs(argc, argv);
+     input = std::make_unique<TraceReader>(argv[i]);
   }
- 
-  // Get to next (optional) argument after trace filename.
-  i++;
-  //if (i < argc)
-  //   beginPredictor((argc - i), &(argv[i]));
-  //else
-  //   beginPredictor(0, (char **)NULL);
-
-  //if (i < argc)
-  //   beginCondDirPredictor((argc - i), &(argv[i]));
-  //else
-  //   beginCondDirPredictor(0, (char **)NULL);
+  TraceReader &reader = *input;
+  auto model = std::make_unique<uarchsim_t>(campaign != nullptr);
+  sim = model.get();
   beginCondDirPredictor();
+  if (campaign) {
+     sim->begin_measurement(campaign->warmup(), campaign->instructions());
+     campaign->check_settings(*sim);
+  }
 
   // With B-Fetch on, read the trace ahead of the simulated instruction so that brecs holds the
   // next branch to be simulated and enough true branches after it for the oracle lookahead and
   // for checking every lookahead against the real path. Timing is unaffected.
-  std::deque<db_t *> ahead;
+  std::deque<std::unique_ptr<db_t>> ahead;
   std::deque<BranchRecord> brecs;
   const size_t branches_needed = BFETCH_ENABLE ? (BFETCH_MAX_DEPTH + 2) : 0;
   bool trace_done = false;
@@ -242,7 +241,7 @@ int main(int argc, char ** argv)
      {
         db_t *next = reader.get_inst();
         if (next == nullptr) { trace_done = true; break; }
-        ahead.push_back(next);
+        ahead.emplace_back(next);
         if (!BFETCH_ENABLE) continue;
         if (is_br(next->insn_class))
         {
@@ -264,39 +263,27 @@ int main(int argc, char ** argv)
   };
   sim->set_branch_records(&brecs);
   refill();
-  db_t *inst = ahead.empty() ? nullptr : ahead.front();
-
-  //bool dump_activity = true;
-  //uint64_t current_fetch_cycle = 0;
-  while (inst != nullptr)
-  {
+  while (!ahead.empty()) {
+      const auto inst = std::move(ahead.front());
       ahead.pop_front();
-      //const bool logging_activated = (LOG_LEVEL != 0) && (current_fetch_cycle>= LOG_START_CYCLE) && (current_fetch_cycle<=LOG_END_CYCLE);
-      //if(logging_activated && dump_activity)
-      //{
-      //    std::cout<<"======================================================= Begin "<<current_fetch_cycle<<"=======================================================\n";
-      //    dump_activity = false;
-      //}
-
-      sim->step(inst);
-
-      //const uint64_t next_fetch_cycle = sim->get_current_fetch_cycle();
-      //if(logging_activated && next_fetch_cycle != current_fetch_cycle)
-      //{
-      //    dump_activity = true;
-      //    std::cout<<"======================================================= End "<<current_fetch_cycle<<"->"<<next_fetch_cycle<<"=======================================================\n";
-      //}
-      //current_fetch_cycle = next_fetch_cycle;
-      if (BFETCH_ENABLE && is_br(inst->insn_class))
-         brecs.pop_front();   // this branch is behind us now
-      delete inst;
+      sim->step(inst.get());
+      if (BFETCH_ENABLE && is_br(inst->insn_class)) brecs.pop_front();
       refill();
-      inst = ahead.empty() ? nullptr : ahead.front();
   }
 
   sim->finish();
   endPredictor();
   endCondDirPredictor();
-  sim->output();
-  delete sim;
+  if (campaign) campaign->emit(*sim, reader.nInstr);
+  else sim->output();
+  return EXIT_SUCCESS;
+}
+
+int main(int argc, char **argv) {
+  try {
+     return simulate(argc, argv);
+  } catch (const std::exception &error) {
+     fprintf(stderr, "Simulation failed: %s\n", error.what());
+     return EXIT_FAILURE;
+  }
 }

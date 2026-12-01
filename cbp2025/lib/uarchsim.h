@@ -42,6 +42,13 @@ constexpr uint64_t RFFLAGS = 64;
 constexpr uint64_t RFZERO = 65;
 
 class uarchsim_t {
+    using Counters = std::map<std::string, uint64_t>;
+    struct Boundary { Counters cumulative, inventory; };
+    std::optional<Boundary> start_boundary, end_boundary;
+    uint64_t warmup_limit = 0, measurement_end = 0;
+    uint64_t retired_macros = 0, retired_conditional = 0, retired_conditional_misses = 0;
+    Boundary sample_boundary() const;
+    void sample_retirement(const db_t &inst, bool missed);
     // A renamed source identifies one dynamic producer even after a younger WAW.
     struct Operation {
         db_t inst;
@@ -87,6 +94,8 @@ class uarchsim_t {
     std::optional<uint64_t> forwarding_store(uint64_t address, uint64_t load_seq) const;
     void issue_demands();
     void retire();
+    void publish_history(const Op &op);
+    void train_bfetch(const Op &op);
     void writeback();
     void deliver_feedback();
     bool producer_ready(uint64_t seq) const;
@@ -96,7 +105,22 @@ class uarchsim_t {
     ExecuteInfo execution_info(const db_t &inst) const;
     PredictionRequest value_request(const Op &op) const;
 public:
-    uarchsim_t();
+    explicit uarchsim_t(bool campaign = false);
+    void begin_measurement(uint64_t warmup, uint64_t total);
+    Counters measured_metrics() const;
+    Counters measurement_window() const;
+    uint64_t retired_macroinstructions() const { return retired_macros; }
+    BFetch::Config bfetch_configuration() const { return bfetch.configuration(); }
+    std::map<std::string, Counters> cache_geometry() const;
+    uint64_t ldst_width() const { return ldst_lanes ? ldst_lanes->lane_count() : 0; }
+    uint64_t alu_width() const { return alu_lanes ? alu_lanes->lane_count() : 0; }
+    uint64_t bandwidth_period() const { return mem_bw ? mem_bw->cycles_per_block() : 0; }
+    bool l1_prefetch_lru() const { return L1.prefetch_fill_lru(); }
+    bool llc_prefetch_lru() const { return L3.prefetch_fill_lru(); }
+    const char *core_history_policy() const { return policy_name(BP.history_policy()); }
+    const char *bfetch_training_policy() const { return policy_name(bfetch.training_policy()); }
+    const char *prefetch_mode() const;
+    bool perfect_core_prediction() const { return PERFECT_BRANCH_PRED; }
     std::string_view memory_disambiguation() const {
         return memory_policy == MemoryDisambiguation::IdealDisjoint ? "ideal_disjoint" : "conservative";
     }

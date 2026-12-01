@@ -7,6 +7,7 @@
 int main(int argc, char** argv) {
     const bool expect_repaired = argc == 2 && std::string(argv[1]) == "repaired";
     auto& p = cbp2016_tage_sc_l;
+    p.setup();
 
     if (argc == 2 && std::string(argv[1]) == "cursor") {
         // Reachable after 2^31 ring inserts. Resume exactly at the old signed
