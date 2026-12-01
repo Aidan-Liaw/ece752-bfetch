@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as tmp:
 assert observed.stdout == plain.stdout and not plain.stderr
 tokens = [line.split() for line in observed.stderr.splitlines()]
 cache = [t for t in tokens if t[0] == "C"]
-core = [t for t in tokens if t[0] == "E"]
+core = [t for t in tokens if t[:2] in (["E", "ISSUE"], ["E", "AGEN"], ["E", "COMPLETE"])]
 wave = json.loads((HERE.parent / "diagrams/same-line.json").read_text())["signal"]
 columns = list(map(int, wave[0]["data"]))
 

@@ -377,7 +377,8 @@ struct TraceReader
         : owned_input(std::make_unique<gz::igzstream>(name, std::ios::in | std::ios::binary)),
           dpressed_input(owned_input.get())
     {
-        if (!*dpressed_input) throw std::runtime_error(std::string("Cannot open trace ") + name);
+        if (!owned_input->rdbuf()->is_open())
+            throw std::runtime_error(std::string("Cannot open trace ") + name);
     }
 
     ~TraceReader() { std::cout << " Read " << nInstr << " instrs " << std::endl; }
