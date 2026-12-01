@@ -47,11 +47,15 @@ The shadow experiment rebuilds an immutable simulator twice. The diagnostic exec
 | Bundled INT | 439,625 | 197,429 | 98,443 |
 | Bundled FP | 371,253 | 159,956 | 67,732 |
 
-Every paired check passed. The [raw shadow evidence](evidence/shadow-integration.json.gz) contains source subtree and ELF identities, compiler commands, input hashes, reports and complete fingerprint streams. The synthetic [timing fixture](tests/predictor_timing.cc) forces a loop hit, younger execution before an older prefix, an aliased tournament index and live training between walk steps. It compares ten full architectural snapshots per observer arm and explicitly checks lifecycle and dynamic owner rejection. [Fault controls](evidence/predictor-mutants.json) reintroduce seed leakage, stale lookup ownership, live LHT contamination and loss of dynamic sequence identity. Each fails the intended behavioral check after successful compilation.
+Every paired check passed, including a clean rebuild on the native-interface checkpoint 4ee7d20. Final source 14b7ada with ideal disjointness also preserved every paired architectural fingerprint and common report line. The INT observer took 140,579 steps, including 100,158 separated by intervening architectural work. FP had 117,980 and 81,825 respectively. The phased loop remained at 5,299 and 4,626. The static ELF SHA-256 `d27e7e68ec72aa35677ce00a9650a1245ace626c67415f4e05a7462d1e2d8a42` separately replays the nine native reports against the instrumented-source reference. The archives include source and ELF identities, compiler commands, trace hashes, native reports and complete fingerprint streams. [Predictor merge](evidence/shadow-integration.json.gz) · [Native merge](evidence/shadow-native.json.gz) · [Final primary model](evidence/shadow-ideal.json.gz) · [Exact static ELF](evidence/shadow-release.json)
+
+The synthetic [timing fixture](tests/predictor_timing.cc) forces a loop hit, younger execution before an older prefix, an aliased tournament index and live training between walk steps. It compares ten full architectural snapshots per observer arm and explicitly checks lifecycle and dynamic owner rejection. [Fault controls](evidence/predictor-mutants.json) reintroduce seed leakage, stale lookup ownership, live LHT contamination and loss of dynamic sequence identity. Each fails the intended behavioral check after successful compilation.
 
 ```sh
 p=remediation/integration
-python3 "$p/tests/predictor_integration.py" e79ed11 "$PWD/shadow.json.gz"
+python3 "$p/tests/predictor_integration.py" e79ed11 /tmp/shadow.json.gz
+python3 "$p/tests/predictor_integration.py" 14b7ada /tmp/ideal.json.gz --memory-policy ideal_disjoint
+python3 "$p/tests/predictor_release.py" "$static_elf" /tmp/ideal.json.gz /tmp/static-replay.json
 python3 "$p/tests/predictor_mutants.py" --record /tmp/mutants.json
 python3 "$p/tests/predictor_policies.py" cbp2025/cbp --record /tmp/policies.json.gz
 bash remediation/simulator/tests/check_resolved_history.sh
@@ -64,5 +68,7 @@ g++ -std=c++17 -O2 -Icbp2025 remediation/predictors/tests/tage_folds.cc -o /tmp/
 ![Measured branch callback timing](figures/predictor-timing.svg)
 
 The four-instruction policy witness records every fetch, completion, conditional training, history advance, B-Fetch branch-table update and retirement. In the primary model, branch 3 trains at cycle 223 but its history waits for branch 2 through cycle 439. Branch 1 publishes history at 223 while B-Fetch waits until its retirement at 438. The resolved-prefix training alternative moves that B-Fetch write to 223. The CBP history abstraction moves branch 3's history to its fetch at 212. The diagram uses discrete event columns and displays same-cycle callbacks in recorded host order. The fixture also requires both prohibited core/observer combinations to fail before simulation. [Raw policy discriminator](evidence/predictor-policies.json.gz) · [Figure generator](figures/predictor_timing.py)
+
+For the incremental-build gate, changes to the TAGE header and then `lib/bp.cc` each reached a marker in the running program through ordinary Make. Changes to `lib/cbp.cc` and `lib/trace_reader.h` changed the linked ELF. A link-flag change removed its build ID, an optimization-level change rebuilt objects in both directories, and unchanged commands preserved the timestamp. The same archive records the independent folded-history comparison and delayed owner test. [Commands, marker observations and full build logs](evidence/predictor-build.json.gz)
 
 The 3B synchronous integrations remain pinned historical experiments. The current simulator supersedes their single host-call walk timing. Original predictor defects, pre-reset state, recovery under both younger/older resolution orders, and the independent mathematical folded-history reference remain separately reproducible. [3B test contract](../predictors/integration.md) · [Directed core verification](evidence/tage-directed.json.gz) · [3A direction-at-fallthrough counterexample](../simulator/resolved-history.md)

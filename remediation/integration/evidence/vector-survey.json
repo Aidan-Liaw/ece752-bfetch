@@ -2,6 +2,7 @@
   "sample_fp_trace.gz": {
     "compressed_sha256": "2bb41fdbd05e67c4f2cc40edfab9a963d2d1c101b4492e7771bb5cc085d2ce2c",
     "load_records": 282224,
+    "nonzero_high_sharing_input_register": 36946,
     "nonzero_vector_high": 161898,
     "records": 997741,
     "tail_shapes": {},

@@ -91,6 +91,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, help="local clone of ramisheikh/cbp2025")
     parser.add_argument("--integrated", help="full integrated project commit ID")
+    parser.add_argument("--integrated-disambiguation", choices=["conservative", "ideal_disjoint"],
+                        help="choose an explicit integrated memory policy; otherwise use the pinned CLI default")
     parser.add_argument("--models", nargs="+", choices=["upstream", "project", "integrated"],
                         default=["upstream", "project", "integrated"])
     parser.add_argument("--output", required=True, type=Path, help="new diagnostic JSON gzip")
@@ -124,7 +126,14 @@ def main():
                 for mode, flags in variants:
                     if model == "upstream" and mode == "no-prefetch":
                         continue  # stride defaults on and this pristine CLI has no disable switch
-                    runs[name + "/" + mode] = run_case(exe, trace, flags, count)
+                    if model == "integrated" and args.integrated_disambiguation:
+                        flags = ["--memory-disambiguation", args.integrated_disambiguation, *flags]
+                    row = run_case(exe, trace, flags, count)
+                    if model == "integrated" and args.integrated_disambiguation:
+                        line = "MEMORY_DISAMBIGUATION = " + args.integrated_disambiguation
+                        if row["stdout"].splitlines().count(line) != 1:
+                            raise ValueError("requested policy was not observed in the integrated model")
+                    runs[name + "/" + mode] = row
             chains = [runs["slow_" + slot + "/ready-chain"]["cycles"] for slot in "ABC"]
             if model == "integrated":
                 if len(set(chains)) != 1 or chains[0] <= runs["independent/ready-chain"]["cycles"]:

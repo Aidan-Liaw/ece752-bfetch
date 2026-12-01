@@ -27,7 +27,7 @@ A realizable aggressive alternative could predict dependencies from prior load/s
 
 ## Invocations and exposure
 
-The legacy diagnostic command defaults to `conservative` to keep Task 3A's directed replay commands meaningful. Spell out the policy for new experiments. The manifest requires a policy and the protocol designates `ideal_disjoint` for primary comparisons. The core retains its selected enum at construction. The effective policy and legacy `MEMORY_DISAMBIGUATION` line come from that instance. The diagnostic counter `Loads issued with an unresolved older store` increments once per granted load with at least one older unresolved store. A load waiting several cycles contributes at most one grant.
+The legacy diagnostic command defaults to `conservative` to keep Task 3A's directed replay commands meaningful. Spell out the policy for new experiments. The sealed manifest always contains the effective policy. A v2 request that omits the field expands to `ideal_disjoint`, which the protocol also designates for primary comparisons. The core retains its selected enum at construction. The effective policy and legacy `MEMORY_DISAMBIGUATION` line come from that instance. The diagnostic counter `Loads issued with an unresolved older store` increments once per granted load with at least one older unresolved store. A load waiting several cycles contributes at most one grant.
 
 ```sh
 make -C cbp2025 -j2 cbp
@@ -74,4 +74,48 @@ python3 remediation/integration/tests/memory_sensitivity.py "$s/cbp2025" "$rev" 
 python3 remediation/integration/tests/memory_policy.py "$s/cbp2025/cbp" --evidence "$s/events.json.gz"
 python3 remediation/integration/tests/forensic_stores.py "$s/cbp2025/cbp" --evidence "$s/forensic.json.gz"
 MPLCONFIGDIR="$s/mpl" python3 remediation/integration/figures/memory_timing.py "$s/events.json.gz" "$s/timing.png"
+```
+
+## Cracked vector results and store readiness
+
+An independent little-endian record walk counted 269,417 load records on INT and 282,224 on FP. On 796 INT records the encoded access is 16 bytes and returns two SIMD registers. The saved first result has a nonzero upper half and the second a zero upper half. Original CBP cracks three memory uops and integer-divides 16 by 3, yielding 5 + 5 + 5 bytes. The untouched final byte can change a store-load overlap, forwarding source and cache subline. The integrated decoder partitions the full encoded extent first between destinations, then among each destination's emitted result pieces. These records become 4 + 4 + 8. The mirrored shape, exercised synthetically, becomes 8 + 4 + 4. This independent census found zero non-divisible loads on bundled FP. [Survey input identities and counts](evidence/vector-survey.json) · [Independent record walk](tests/vector_survey.py) · [Decoder-level controls](tests/native_decoder.py)
+
+A corrected byte extent exposed a separate issue across decoding, register renaming and store execution. At native milestone `4ee7d2038ff7bd11155626c90ead6daa980652eb`, the readiness map held the last writing uop per register. In the directed mixed-pair test a four-byte store supplies the high piece of R33. That piece completes at 13, while the low piece waits until 63 for cache data. A subsequent store requiring R33 issued at 13. On a separate vector read-modify-write, the two pieces of one macro erroneously read different input versions and issued at 10 and 11. The fix has every piece read the entering macro's register map. At the final piece it publishes a distinct result chain per destination register. A consumer waits for all contributing pieces to complete. A younger macro overwriting the register replaces its entire old version. A base-update result and a different destination in the same macro remain independently ready. Each emitted uop still consumes its applicable execution grant and receives its own AGEN/writeback where applicable. The retirement denominator counts the final piece once. [Regression at both policies](tests/vector_slices.py) · [Failing static executable events](evidence/vector-before.json.gz)
+
+The CBP trace identifies a whole SIMD source register. It has no opcode, read/write lane mask, execution-port mapping or microcode description. We use whole-register source readiness when matching consumers. The two slices of one logical register can finish at different cycles. This model makes no claim about partial-lane bypass on a particular implementation. The decoder inherits CBP's value-dependent convention of emitting the second SIMD result piece when the traced high 64 bits are nonzero. That convention affects modeled work, including for nonmemory results. It is a competition-model approximation. A hardware study of vector execution would need instruction metadata specifying width independently of result values. The B-Fetch register address path consumes integer register values only.
+
+```sh
+python3 remediation/integration/tests/vector_survey.py cbp2025/sample_traces/{int/sample_int_trace,fp/sample_fp_trace}.gz
+python3 remediation/integration/tests/vector_slices.py cbp2025/cbp --evidence "$s/vector-result.json.gz"
+# With the native ELF built from 4ee7d20
+python3 remediation/integration/tests/vector_slices.py "$BASELINE_ELF" --expect-legacy
+```
+
+## Final integrated sensitivity
+
+Static ELF `d27e7e68ec72aa35677ce00a9650a1245ace626c67415f4e05a7462d1e2d8a42` from clean source `14b7ada58bd18cd1eb2dd4b59e6a0bf75218952a` passed all 12 vector tests, all 88 original disambiguation cases and eight forensic store replays. These legacy diagnostic cells deliberately reuse Task 3A flags. They use the same executable as native campaign validation, with the legacy boundary through the end of the final retirement cycle. The native snapshots occur inside retirement and have their own schema and evidence. [Final directed vector events](evidence/vector-final.json.gz) · [Sixteen complete static reports and build receipt identity](evidence/memory-final.json.gz)
+
+| Final full bundled sample | Ideal disjoint, p0 / p64 | Conservative, p0 / p64 |
+|---|---:|---:|
+| INT, none | 374,183 | 652,425 |
+| FP, none | 207,687 | 460,386 |
+| INT, oracle | 309,889 / 308,740 | 580,223 / 579,976 |
+| FP, oracle | 156,924 / 156,924 | 416,728 / 416,728 |
+| FP, TAGE + stride, W20 | 205,113 / 205,113 | 457,209 / 457,545 |
+
+The disabled controls isolate the **register rename repair** from prefetching. At the preceding native source, the same decoded FP workload and flags took 224,953 cycles under ideal disjoint and 527,032 under conservative issue. Only the register repair and a rejection guard for malformed branch records changed in the source between these two static ELFs. Both workloads decode to clean EOF. The FP trace has 36,946 nonzero high SIMD results whose destination is also an input. In the earlier model each such second piece could read a register mapping its sibling had just written. INT has zero results of that form. Full INT cycle totals are unchanged even though correct byte coverage and dependencies remain required. The two directed replay classes separately establish the removed false edge and the restored whole-register join. The cycle comparison measures their joint timing effect. [Exact previous no-prefetch controls](evidence/rename-controls.json.gz) · [Encoded result census](evidence/vector-survey.json)
+
+On the final conservative FP TAGE pair the p64 arm takes 336 **more** cycles. Its 371 probes partition into 273 redundant lookups, one unused eviction and 97 untouched resident lines. There is no useful probe feedback or first probe data consumption. All B-Fetch issues increase from 9,556 to 10,257, memory requests from 968 to 1,038, and wrong-path penalty cycles from 251,439 to 252,473. This reverses the sign of the earlier milestone's comparison. Both the controls and raw counter records belong with each numeric result. Neither sample establishes a population effect.
+
+To replay this table, build the specified static candidate and stage a copy of the attested ELF in a pristine source export. Use `--controls-only` and revision `4ee7d2038ff7bd11155626c90ead6daa980652eb` for the prior four controls.
+
+```sh
+set -eu
+rev=14b7ada58bd18cd1eb2dd4b59e6a0bf75218952a
+s=$(mktemp -d)
+git archive "$rev" cbp2025 | tar -x -C "$s"
+python3 remediation/campaign/build.py --revision "$rev" --predictor tage-sc-l --assets "$s/assets" --out "$s/build.json"
+image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"])' "$s/build.json")
+install -m 700 "$s/assets/$image" "$s/cbp2025/cbp"
+python3 remediation/integration/tests/memory_sensitivity.py "$s/cbp2025" "$rev" "$s/memory-final.json.gz" --build-receipt "$s/build.json"
 ```

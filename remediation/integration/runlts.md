@@ -35,7 +35,7 @@ tar -tzf "$name" > archive-members.txt
 
 The public boundary accepts a walk ID, block PC, depth, modeled read cycle and register. Results carry value, source producer sequence, origin (completed write or causal projection) and availability cycle. An absent result means no value is available. A future-dated result is an implementation error. The provider must implement writeback/producer-tag ordering, model computation latency and prevent wrong-path training from leaking through aliases. A reported timestamp cannot certify that an implementation's inputs were causal. A later provider needs explicit tests with changed future trace values and identical observed prefixes. [Interface](../../cbp2025/lib/projected_registers.h)
 
-Both consumers may borrow the same read-only provider. Each address lookup must retain its walk identifier and predicted block context until its own lookup cycle, even if the engine starts a new walk. RBias digests full values locally. Address generation uses the full value and the matching learned load offset. Existing B-Fetch MHT entries learn address offsets against lagging decode ARF snapshots and a per-block loop delta. Simply replacing the base by a projected future value risks counting displacement twice. A projection-based address arm requires a matched training base, explicit fallback on misses, provenance on the resulting candidate and a directed loop test with a known address series. MHT extrapolation alone does not implement a general register predictor.
+Both consumers may borrow the same read-only provider. Walk IDs are local to a B-Fetch configuration epoch. The system that owns a provider must start a fresh epoch or clear its predictions when the simulator is reset or reconfigured; reuse of walk ID one must never retrieve the preceding process or epoch's projections. Each address lookup must retain its walk identifier and predicted block context until its own lookup cycle, even if the engine starts a new walk. RBias digests full values locally. Address generation uses the full value and the matching learned load offset. Existing B-Fetch MHT entries learn address offsets against lagging decode ARF snapshots and a per-block loop delta. Simply replacing the base by a projected future value risks counting displacement twice. A projection-based address arm requires a matched training base, explicit fallback on misses, provenance on the resulting candidate and a directed loop test with a known address series. MHT extrapolation alone does not implement a general register predictor.
 
 | Future experiment arm | RUNLTS/RBias input | B-Fetch input |
 |---|---|---|
@@ -51,3 +51,12 @@ g++ -std=c++17 -Wall -Wextra -Werror -pedantic -Icbp2025/lib \
     remediation/integration/tests/projected_registers.cc -o /tmp/test-projected-registers
 /tmp/test-projected-registers
 ```
+
+The linked B-Fetch component fixture seeds one learned load and holds the fake branch consumer's vote constant. It tests all four input combinations through branch decode at cycle 10, real address generation at 11 after the walk ends, and issue at 12. The branch stub observes 0x4000 only when its input is enabled. The issued address is 0x2080 with the ordinary ARF base and 0x4080 with the projected base. Changing the register input affects only its selected consumer in this test. A trace annotation containing 0xbad is unavailable to either real consumer. This fixture supplies a synthetic producer and a fixed zero loop displacement. Source hashes bind the checked component. [Test](tests/projected_consumers.cc) · [Receipt](evidence/component/projected-consumers.txt)
+
+~~~bash
+g++ -std=c++17 -O1 -g1 -fno-access-control -fsanitize=address,undefined \
+    -fno-sanitize-recover=all -Icbp2025/lib remediation/integration/tests/projected_consumers.cc \
+    -o /tmp/projected-consumers
+/tmp/projected-consumers
+~~~

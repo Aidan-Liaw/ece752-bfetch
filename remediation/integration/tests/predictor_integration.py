@@ -28,7 +28,7 @@ def arch_lines(report):
     return [s for s in report.splitlines() if not s.startswith(("Shadow register values", "Shadow core predictor"))]
 
 
-def run(revision, output):
+def run(revision, output, memory):
     revision = sp.check_output(["git", "rev-parse", revision + "^{commit}"], text=True, cwd=ROOT).strip()
     with tempfile.TemporaryDirectory(prefix="integrated-predictor-") as tmp:
         tmp = Path(tmp)
@@ -85,6 +85,8 @@ static uint64_t walk_steps, interleaved, previous_id, previous_cycle, previous_e
             control = None
             for mode in (0, 1, 2):
                 args = ["-N", "-B", "oracle", "-L", "8", "-K", f"brtc=4096,mht=2048,width=1,probe=64,shadow={mode}", str(trace)]
+                if memory:
+                    args = ["--memory-disambiguation", memory, *args]
                 results = {}
                 for name in ("native", "diagnostic"):
                     proc = sp.run([tmp/name, *args], capture_output=True, text=True, check=True, env={**os.environ,"LC_ALL":"C"})
@@ -111,5 +113,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--memory-policy", choices=("conservative", "ideal_disjoint"))
     a = parser.parse_args()
-    run(a.revision, a.output)
+    run(a.revision, a.output, a.memory_policy)

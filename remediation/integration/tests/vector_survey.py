@@ -36,6 +36,8 @@ def inspect(path):
             if vector:
                 high = struct.unpack_from("<Q", buf, pos + 8)[0]
                 result["nonzero_vector_high" if high else "zero_vector_high"] += 1
+                if high and r in inputs:
+                    result["nonzero_high_sharing_input_register"] += 1
             pos += words * 8
             if op == 1 and base and not vector and r in inputs:
                 continue

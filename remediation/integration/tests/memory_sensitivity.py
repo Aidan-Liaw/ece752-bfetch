@@ -20,7 +20,7 @@ def checksum(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def build_identity(source, revision):
+def build_identity(source, revision, binary=None, receipt=None):
     listing = subprocess.check_output(["git", "ls-tree", "-r", "-z", revision, "cbp2025"], cwd=ROOT)
     for entry in listing.rstrip(b"\0").split(b"\0"):
         meta, name = entry.split(b"\t", 1)
@@ -32,15 +32,26 @@ def build_identity(source, revision):
         actual = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
         if actual != oid:
             raise ValueError(f"Source differs from {revision}: {path}")
+    if receipt is not None:
+        build = json.loads(receipt.read_bytes())
+        tree = subprocess.check_output(["git", "rev-parse", revision + "^{tree}"], cwd=ROOT, text=True).strip()
+        if (build["source_revision"] != revision or build["source_tree"] != tree
+                or not build["clean"] or build["linkage"] != "static-elf"
+                or build["sha256"] != checksum(binary.read_bytes()) or build["bytes"] != binary.stat().st_size):
+            raise ValueError("Static build receipt/source/ELF mismatch")
+        return {"recipe": build["recipe"], "toolchain": build["toolchain"],
+                "build_receipt_sha256": checksum(receipt.read_bytes())}
     keys = ("core", "library", "link")
     paths = (".compile-options", "lib/.compile-options", ".link-options")
     return {key: (source / path).read_text().strip() for key, path in zip(keys, paths)}
 
 
-def configurations():
+def configurations(controls_only=False):
     for kind in ("int", "fp"):
         for policy in POLICIES:
             for family, options in FAMILIES.items():
+                if controls_only and family != "none":
+                    continue
                 if family == "tage-stride-W20" and kind != "fp":
                     continue
                 for period in ((0,) if family == "none" else (0, 64)):
@@ -50,10 +61,10 @@ def configurations():
                     yield kind, policy, family, period, argv
 
 
-def run(source, binary, output, commit):
+def run(source, binary, output, commit, receipt=None, controls_only=False):
     revision = subprocess.check_output(["git", "rev-parse", commit + "^{commit}"], cwd=ROOT, text=True).strip()
     source_tree = subprocess.check_output(["git", "rev-parse", revision + ":cbp2025"], cwd=ROOT, text=True).strip()
-    build_commands = build_identity(source, revision)
+    build_commands = build_identity(source, revision, binary, receipt)
     with tempfile.TemporaryDirectory() as d:
         inputs = {}
         for kind in ("int", "fp"):
@@ -82,7 +93,7 @@ def run(source, binary, output, commit):
                         cycles=value("cycles"), bypass_loads=bypasses, stdout=job.stdout, stderr=job.stderr)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            rows = list(pool.map(measure, configurations()))
+            rows = list(pool.map(measure, configurations(controls_only)))
     record = dict(revision=revision, effective_build_commands=build_commands, source_tree=source_tree, binary_sha256=checksum(binary.read_bytes()),
                   compiler=subprocess.check_output(["g++", "--version"], text=True).splitlines()[0],
                   inputs=inputs, runs=rows)
@@ -97,6 +108,8 @@ if __name__ == "__main__":
     parser.add_argument("clean_cbp2025_source", type=Path)
     parser.add_argument("revision")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--build-receipt", type=Path, help="use the verified static campaign ELF placed at SOURCE/cbp")
+    parser.add_argument("--controls-only", action="store_true", help="run the four prefetch-disabled cells")
     args = parser.parse_args()
     src = args.clean_cbp2025_source.resolve()
-    run(src, src / "cbp", args.output, args.revision)
+    run(src, src / "cbp", args.output, args.revision, args.build_receipt, args.controls_only)
