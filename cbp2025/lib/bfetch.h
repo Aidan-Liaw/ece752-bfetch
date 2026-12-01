@@ -55,21 +55,30 @@ public:
 
     uint16_t local_history(uint64_t pc) const { return lht[lht_index(pc)]; }
 
-    bool predict(uint64_t ghist, uint16_t lhist) const
+    struct Prediction {
+        uint16_t local_index, global_index;
+        bool local, global, chosen;
+    };
+
+    Prediction observe(uint64_t ghist, uint16_t lhist) const
     {
-        const bool local = local_pht[lhist & LMASK] >= 4;
-        const bool global = global_pht[ghist & GMASK] >= 2;
-        return choice[ghist & GMASK] >= 2 ? global : local;
+        const auto li = static_cast<uint16_t>(lhist & LMASK);
+        const auto gi = static_cast<uint16_t>(ghist & GMASK);
+        const bool local = local_pht[li] >= 4;
+        const bool global = global_pht[gi] >= 2;
+        return {li, gi, local, global, choice[gi] >= 2 ? global : local};
     }
 
-    void update(uint64_t pc, uint64_t ghist, bool taken)
+    bool predict(uint64_t ghist, uint16_t lhist) const { return observe(ghist, lhist).chosen; }
+
+    void update(uint64_t pc, const Prediction &sample, bool taken)
     {
         uint16_t &lh = lht[lht_index(pc)];
-        uint8_t &lc = local_pht[lh & LMASK];
-        uint8_t &gc = global_pht[ghist & GMASK];
-        const bool local = lc >= 4, global = gc >= 2;
-        if (local != global)
-            choice[ghist & GMASK] = sat(choice[ghist & GMASK], global == taken, 3);
+        uint8_t &lc = local_pht[sample.local_index];
+        uint8_t &gc = global_pht[sample.global_index];
+        auto &which = choice[sample.global_index];
+        if (sample.local != sample.global)
+            which = sat(which, sample.global == taken, 3);
         lc = sat(lc, taken, 7);
         gc = sat(gc, taken, 3);
         lh = ((lh << 1) | taken) & LMASK;
@@ -89,20 +98,28 @@ class PathConfidence
     static size_t index(uint64_t pc, uint64_t ghist) { return ((pc >> 2) ^ ((ghist & 0xff) << 3)) % ENTRIES; }
 
 public:
+    struct Observation { size_t index; uint8_t level; };
+
+    Observation observe(uint64_t pc, uint64_t ghist) const
+    {
+        const auto i = index(pc, ghist);
+        return {i, jrs[i]};
+    }
+
     double probability(uint64_t pc, uint64_t ghist) const
     {
-        const uint8_t level = jrs[index(pc, ghist)];
+        const uint8_t level = observe(pc, ghist).level;
         return (correct[level] + 1.0) / (total[level] + 2.0);
     }
 
-    void update(uint64_t pc, uint64_t ghist, bool was_correct)
+    void update(const Observation &sample, bool was_correct)
     {
-        uint8_t &level = jrs[index(pc, ghist)];
-        correct[level] += was_correct;
-        if (++total[level] >= (1u << 16)) {   // halve the counts so the rates keep adapting
-            correct[level] >>= 1;
-            total[level] >>= 1;
+        correct[sample.level] += was_correct;
+        if (++total[sample.level] >= (1u << 16)) {
+            correct[sample.level] >>= 1;
+            total[sample.level] >>= 1;
         }
+        auto &level = jrs[sample.index];
         level = was_correct ? std::min<uint8_t>(level + 1, 15) : 0;
     }
 };
@@ -244,24 +261,41 @@ public:
             ++stat_engine_busy;
     }
 
-    // The driver calls this legacy hook when the outcome becomes available at execution.
-    void on_branch_fetch(const BranchRecord &b, bool core_correct)
+    // Width and history can leave several dynamic instances of the same PC in flight.
+    // Save precisely the choices, indices and confidence level observed at prediction.
+    void on_branch_prediction(uint64_t pc, bool cond, bool indirect)
     {
+        BranchSample sample{};
+        sample.pc = pc;
+        if (cond) {
+            sample.direction = tournament.observe(ghist, tournament.local_history(pc));
+            sample.confidence = confidence.observe(pc, ghist);
+        }
+        uint64_t target;
+        if (indirect && btb_lookup(pc, target)) sample.target = target;
+        predictions.push_back(sample);
+    }
+
+    // Publish outcomes only for the resolved in-order prefix.
+    void on_branch_resolve(const BranchRecord &b, bool core_correct)
+    {
+        if (predictions.empty() || predictions.front().pc != b.pc)
+            throw std::logic_error("B-Fetch prediction and resolution differ");
+        const auto sample = predictions.front();
+        predictions.pop_front();
         if (b.cond) {
-            const bool tp = tournament.predict(ghist, tournament.local_history(b.pc));
+            const bool tournament_correct = sample.direction.chosen == b.taken;
             ++stat_tournament_cond;
-            stat_tournament_correct += (tp == b.taken);
+            stat_tournament_correct += tournament_correct;
             const bool correct = mode == LookaheadPredictor::Oracle ? true
-                               : mode == LookaheadPredictor::Tournament ? (tp == b.taken)
-                               : core_correct;
-            confidence.update(b.pc, ghist, correct);
-            tournament.update(b.pc, ghist, b.taken);
+                               : mode == LookaheadPredictor::Tournament ? tournament_correct : core_correct;
+            confidence.update(sample.confidence, correct);
+            tournament.update(b.pc, sample.direction, b.taken);
             ghist = (ghist << 1) | b.taken;
         }
         if (b.indirect) {
-            uint64_t t;
             ++indirect_total;
-            indirect_correct += btb_lookup(b.pc, t) && t == b.next_pc;
+            indirect_correct += sample.target && *sample.target == b.next_pc;
         }
         if (b.taken) btb_update(b.pc, b.next_pc);
     }
@@ -470,6 +504,13 @@ private:
     uint64_t probe_period = 0;
     CoreLookahead *core = nullptr;
 
+    struct BranchSample {
+        uint64_t pc;
+        TournamentPredictor::Prediction direction;
+        PathConfidence::Observation confidence;
+        std::optional<uint64_t> target;
+    };
+    std::deque<BranchSample> predictions;
     TournamentPredictor tournament;
     PathConfidence confidence;
     uint64_t ghist = 0;

@@ -201,17 +201,24 @@ void uarchsim_t::step(db_t *inst)
    observe("FETCH", op->seq);
    notify_instr_fetch(op->seq, op->piece, inst->pc, cycle);
    const bool branch = is_br(inst->insn_class);
-   op->mispredicted = BP.predict(op->seq, op->piece, inst->insn_class, inst->pc, inst->next_pc, cycle);
+   op->mispredicted = BP.predict(op->seq, op->piece, inst->insn_class, inst->pc,
+                                  inst->is_taken, inst->next_pc, cycle);
    if (branch) {
       op->pred_taken = !is_cond_br(inst->insn_class) || (inst->is_taken != op->mispredicted);
       branches.push_back(op);
       if (BFETCH_ENABLE) {
+         bfetch.on_branch_prediction(inst->pc, is_cond_br(inst->insn_class), is_uncond_ind_br(inst->insn_class));
          assert(brecs && !brecs->empty() && brecs->front().pc == inst->pc);
          const size_t depth = std::min<size_t>(brecs->size(), std::max<uint64_t>(1, BFETCH_MAX_DEPTH));
          op->trace_context = std::make_shared<std::deque<BranchRecord>>(brecs->begin(), brecs->begin() + depth);
       }
    }
-   if (op->mispredicted && !PERFECT_BRANCH_PRED) redirect = op;
+   // A not-taken prediction fetches pc+4. Direction can be wrong even when
+   // this is precisely the taken successor. No target is inferred for an
+   // actually not-taken branch, whose taken target is absent from the trace.
+   const bool correct_fallthrough = is_cond_br(inst->insn_class) && !op->pred_taken &&
+                                    inst->is_taken && inst->next_pc == inst->pc + 4;
+   if (op->mispredicted && !correct_fallthrough && !PERFECT_BRANCH_PRED) redirect = op;
    num_fetched += inst->is_last_piece;
    num_fetched_branch += branch;
    if ((FETCH_WIDTH && num_fetched >= FETCH_WIDTH) ||
@@ -353,7 +360,7 @@ void uarchsim_t::writeback()
          BranchRecord r;
          r.pc = i.pc; r.next_pc = i.next_pc; r.taken = i.is_taken;
          r.cond = is_cond_br(i.insn_class); r.indirect = is_uncond_ind_br(i.insn_class);
-         bfetch.on_branch_fetch(r, !op->mispredicted);
+         bfetch.on_branch_resolve(r, !op->mispredicted);
       }
    }
    for (const auto &op : ops) {

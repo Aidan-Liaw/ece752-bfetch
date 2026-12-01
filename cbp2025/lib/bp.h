@@ -104,7 +104,8 @@ public:
 
     // Returns true if instruction is a mispredicted branch.
     // Also updates all branch predictor structures as applicable.
-    bool predict(uint64_t seq_no, uint8_t piece, InstClass insn, uint64_t pc, uint64_t next_pc, const uint64_t pred_cycle);
+    bool predict(uint64_t seq_no, uint8_t piece, InstClass insn, uint64_t pc, bool taken,
+                 uint64_t next_pc, uint64_t pred_cycle);
 
     void resolve_history(uint64_t seq, uint8_t piece, uint64_t pc, InstClass cls,
                          bool taken, bool predicted, uint64_t next_pc);
