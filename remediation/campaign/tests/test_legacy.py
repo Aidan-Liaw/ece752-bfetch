@@ -60,6 +60,13 @@ class LegacyBoundary(unittest.TestCase):
             command = ["bash", ROOT / "scripts/run_main.sh", *args]
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
+    def test_legacy_sweeps_require_a_new_plan(self):
+        for script in (ROOT / "scripts").glob("run_*.sh"):
+            if script.name == "run_main.sh":
+                continue
+            with self.subTest(script=script.name):
+                self.assertEqual(subprocess.run(["bash", script], capture_output=True).returncode, 64)
+
 
 if __name__ == "__main__":
     unittest.main()
