@@ -2,10 +2,21 @@
 // Callback order is synthetic. Both cases use legal directions/targets.
 #include "cbp2016_tage_sc_l.h"
 #include <string>
+#include <climits>
 
 int main(int argc, char** argv) {
     const bool expect_repaired = argc == 2 && std::string(argv[1]) == "repaired";
     auto& p = cbp2016_tage_sc_l;
+
+    if (argc == 2 && std::string(argv[1]) == "cursor") {
+        // Reachable after 2^31 ring inserts. Resume exactly at the old signed
+        // boundary without simulating a billion branches.
+        p.active_hist.ptghist = INT32_MIN;
+        p.TrackOtherInst(0x1000, 0, true, true, 0x1010);
+        const auto position = static_cast<uint64_t>(p.active_hist.ptghist);
+        std::cout << "cursor after two inserts=" << position << '\n';
+        return position == static_cast<uint64_t>(INT32_MIN) - 2 ? 0 : 6;
+    }
 
     // Distinct way-zero entries. A predicts false, advances in that direction
     // and resolves true, after B has already advanced and resolved correctly.
