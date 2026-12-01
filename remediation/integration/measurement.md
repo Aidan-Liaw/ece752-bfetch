@@ -50,3 +50,7 @@ To reproduce, supply the static build receipt and content-addressed assets from 
 python3 remediation/integration/tests/native_event_window.py "$trial/build.json" "$trial/assets" \
   --evidence "$trial/native-warm-event-recount.json.gz"
 ```
+
+## Release replay
+
+The warmed INT experiment on release source `87cf77515f15b5d6e60233d688e534cb81ee90fc` matched all 39 independent measurements and both retirement boundaries. Its 12,539,769 event rows had the same SHA-256 as the earlier candidate, `28b7194ebaa22380d589d92fb1dd89dcc839f5543965a97ff142eb34cf9ae497`. The release observer-off process emitted an identical report to the observer-on process, and both negative controls detected their assigned faults. [Release readback, report and event digest](evidence/release-warm-event-recount.json.gz)

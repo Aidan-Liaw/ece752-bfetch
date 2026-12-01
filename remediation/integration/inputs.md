@@ -24,4 +24,4 @@ git merge-base "$a" "$b"
 comm -12 <(git diff --name-only "$audit" "$a" | LC_ALL=C sort) <(git diff --name-only "$audit" "$b" | LC_ALL=C sort)
 ```
 
-The historical release and diagnostic executable identities, flags and reference commands are retained in [3A matched runs](../simulator/verification/README.md), [3B matched runs](../predictors/integration.md), [3C native transport](../campaign/native-smoke.md) and [3D source lineage](../../forensic/lineage/README.md). Rebuild identities must be taken from the actual local ELF. A committed binary under cbp2025 is historical data and must not stand in for the build under test.
+The historical release and diagnostic executable identities, flags and reference commands are retained in [3A matched runs](../simulator/verification/README.md), [3B matched runs](../predictors/integration.md), [3C native transport](../campaign/native-smoke.md) and [3D source lineage](../../forensic/lineage/README.md). Rebuild identities must be taken from the actual local ELF. An existing binary in a reused cbp2025 directory can be stale. The committed executables under bin/ retain their historical identities.

@@ -166,3 +166,27 @@ python3 remediation/integration/tests/compare_acquisitions.py --plan "$d/plan.js
   --expect-id 1080b6c538f9c43aa29345a674baf11de379f47a3914be721dd17547503e6703 \
   --assets "$ASSETS" --first "$d/local" --second "$d/imported"
 ```
+
+## Release transport after the missing-file correction
+
+Use simulator commit `87cf77515f15b5d6e60233d688e534cb81ee90fc` for the next transport smoke. Two independent clean builds produced identical receipts and ELF SHA-256 `a5892f22f6acf44c59758af98170c5c03c84fe29eb99786e59656264ca74244a`. Validation plan `a26be901842dc1358dfd11f78d5fac909df3d038677cebf0c2af2349052f3155` pins INT p0 run `59eee64f9a815d6fd990275d81a7ecb78f862c0d7219e5ebabeda2a104522e97` and p64 run `66fbaa9c336d7927c1b2712739c959072b1dcb8a3bdd6da6080906517dbd9e0a`. Both initial native attempts failed their deliberate 0.05-second timeout. Restart completed both new attempts, preserved the failed receipts and reused the successful attempts on a third launch. The independently transferred grouped worker matched both local reports and stderr at 313,938/313,886 cycles. Resealed manifests with the wrong executable length or opened trace length each exited 1 with empty stdout. Production approval remains pending. [Release transport archive](evidence/release-transport.tar.gz)
+
+```bash
+set -eu
+C=$PWD/remediation/campaign
+W=$(mktemp -d)
+d=$(mktemp -d)
+SRC=87cf77515f15b5d6e60233d688e534cb81ee90fc
+REGISTERED_SMOKE_ID=a26be901842dc1358dfd11f78d5fac909df3d038677cebf0c2af2349052f3155
+echo 'd7cf4bcc3db078c0a4ee91bc918bb022c9b884a7843d8af56979ae17c2b588c3  remediation/integration/evidence/release-transport.tar.gz' | sha256sum -c -
+tar xzf remediation/integration/evidence/release-transport.tar.gz -C "$d"
+python3 "$C/build.py" --revision "$SRC" --predictor tage-sc-l --assets "$W/assets" --out "$W/build.json"
+cmp "$d/build.json" "$W/build.json"
+python3 "$C/manifest.py" plan --purpose validation --population sample-int --traces cbp2025/sample_traces \
+  --configs "$d/cells.json" --build "$W/build.json" --assets "$W/assets" --out "$W/smoke-plan.json"
+python3 "$C/manifest.py" check "$W/smoke-plan.json" --expect-id "$REGISTERED_SMOKE_ID"
+python3 remediation/integration/tests/compare_acquisitions.py --plan "$W/smoke-plan.json" \
+  --expect-id "$REGISTERED_SMOKE_ID" --assets "$W/assets" --first "$d/local" --second "$d/imported"
+```
+
+Transfer this frozen `$W/smoke-plan.json` and `$W/assets` for the authorized CAE profiling and one-job CHTC commands above. Acquire fresh target-site receipts before reviewing the architecture pilot.

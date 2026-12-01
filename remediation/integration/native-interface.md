@@ -48,3 +48,7 @@ python3 remediation/integration/tests/native_readback.py 14b7ada58bd18cd1eb2dd4b
 ```
 
 The static OpenSSL archive on the validation host links auxiliary glibc dynamic-loading and name-service code, which produces static-linker diagnostics. The identity path reads files and initializes the built-in SHA-256 digest. The native producer also emits a GCC warning about ignored attributes on the function-pointer template argument for the `fclose` deleter. Neither diagnostic prevented the static ELF build, closed-stream checks or local clean runs. The campus transport test must execute the exact staged ELF under the target worker runtime.
+
+## Release replay
+
+The static `87cf775` release ELF, SHA-256 `a5892f22f6acf44c59758af98170c5c03c84fe29eb99786e59656264ca74244a`, passed the same half-warmed FP manifest and all 20 rejection controls. Both fresh processes emitted the same report SHA-256 `9afd7f2af1602ce158330d87b8c7ba65e8374b0cf2056b91c29911873d67d6b1`. Effective settings, counters, termination and window matched the `14b7ada` candidate. A separate rebuild from the release source returned the three deliberately changed component values, matched all 54 effective fields after restoring the constructor settings, and detected the erroneous parser-global readback. [Release native report and negative diagnostics](evidence/release-native-interface.json.gz) · [Component readback and mutant](evidence/release-native-readback.txt)

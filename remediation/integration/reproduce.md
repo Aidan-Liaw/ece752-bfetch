@@ -54,3 +54,9 @@ ASan and UBSan run the entire INT sample with two predictor/resource settings. M
 ## Figure inspection
 
 The two Mermaid sources describe the primary model and probe lifecycle. Copy the existing renderer next to its documented Node dependencies, then run `python3 remediation/integration/figures/render.py /absolute/path/to/render.mjs`. The color pass makes the SVGs readable in static SVG viewers. The predictor figure reads actual callback records and the memory timing figure reads directed AGEN and byte-source events. Compare the older and younger branch publication at 223 and 439, and the disjoint load's issue at 10 versus 15, against the respective source records. [Renderer setup](../../docs/retry/diagrams/) · [Predictor timing](figures/predictor-timing.svg) · [Memory timing](figures/memory-timing.png)
+
+## Release receipts
+
+The exact release passed all 17 cross-component invocations, including the original missing-file failure, branch-policy rejection and reintroduced predictor/B-Fetch errors. The campaign and profile suite passed 51 tests, including real HTCondor Python bindings. The full native analysis validated 32 runs and emitted 60 paired treatment/control rows for this two-sample validation population. [Cross-component transcript](evidence/release-regressions.json.gz) · [Campaign tests and compiler log](evidence/release-toolchain-and-campaign.json.gz) · [Tables and analysis provenance](evidence/release-analysis.json.gz) · [Native repeat acquisitions](evidence/release-bundled.json.gz)
+
+The full `-Wall -Wextra -Wpedantic` build succeeded with 89 warnings. Of these, 84 were unused hook parameters, four were the same aggregate initialization of the default-empty optional walk history in different translation units, and one concerned an ignored function attribute in the RAII deleter type for FILE. The release ASan/UBSan and origin-tracking runs are separate builds of the same source. Their logs identify the actual binaries and flags.
