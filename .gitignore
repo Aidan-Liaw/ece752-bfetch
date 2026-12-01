@@ -5,6 +5,9 @@ traces/
 # that produced each results folder, since RUNLTS results can shift between builds.
 *.o
 cbp2025/**/*.d
+cbp2025/**/*.compile-options
+cbp2025/**/*.link-options
+cbp2025/**/.make-options.*
 cbp2025/*.d
 *.a
 cbp2025/cbp

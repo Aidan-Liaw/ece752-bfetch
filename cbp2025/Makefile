@@ -21,17 +21,19 @@
 # 
 # // Author: Eric Rotenberg (ericro@ncsu.edu)
 
-CC = g++
+CC = $(CXX)
 OPT = -O3
 LIBS = -lz
-CPPFLAGS = -std=c++17 $(OPT)
+FLAGS = -std=c++17 $(OPT)
+COMPILE_CMD = $(CC) $(DEBUG_FLAGS) $(CPPFLAGS) $(CXXFLAGS) $(FLAGS) -I.
+LINK_CMD = $(CC) $(DEBUG_FLAGS) $(CXXFLAGS) $(OPT) $(LDFLAGS)
 OBJ = cond_branch_predictor_interface.o my_cond_branch_predictor.o
 RUNLTS_DIR = predictors/runlts
 RUNLTS_OBJ = $(RUNLTS_DIR)/cond_branch_predictor_interface.o $(RUNLTS_DIR)/my_cond_branch_predictor.o
 
 DEBUG=0
 ifeq ($(DEBUG), 1)
-    CC += -ggdb3
+    DEBUG_FLAGS = -ggdb3
 endif
 
 .PHONY: all lib clean FORCE
@@ -43,19 +45,21 @@ lib: lib/libcbp.a
 lib/libcbp.a: FORCE
 	$(MAKE) -C lib libcbp.a
 
-cbp: $(OBJ) lib/libcbp.a
-	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
+cbp: $(OBJ) lib/libcbp.a .link-options
+	$(LINK_CMD) -o $@ $(filter-out .link-options,$^) $(LIBS)
 
-cbp_runlts: $(RUNLTS_OBJ) lib/libcbp.a
-	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
+cbp_runlts: $(RUNLTS_OBJ) lib/libcbp.a .link-options
+	$(LINK_CMD) -o $@ $(filter-out .link-options,$^) $(LIBS)
 
-%.o: %.cc Makefile
-	$(CC) $(CPPFLAGS) -I. -MMD -MP -c -o $@ $<
+%.o: %.cc Makefile .compile-options
+	$(COMPILE_CMD) -MMD -MP -c -o $@ $<
 
 # Bootstrap dependency metadata if migrating a tree with prebuilt objects.
 $(foreach o,$(OBJ) $(RUNLTS_OBJ),$(if $(wildcard $(o:.o=.d)),,$(eval $(o): FORCE)))
 -include $(OBJ:.o=.d) $(RUNLTS_OBJ:.o=.d)
 
+include build-options.mk
+
 clean:
-	rm -f *.o *.d cbp cbp_runlts $(RUNLTS_DIR)/*.o $(RUNLTS_DIR)/*.d
+	rm -f .compile-options .link-options *.o *.d cbp cbp_runlts $(RUNLTS_DIR)/*.o $(RUNLTS_DIR)/*.d
 	$(MAKE) -C lib clean

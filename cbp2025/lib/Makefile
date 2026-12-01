@@ -22,7 +22,7 @@
 # // Author: Eric Rotenberg (ericro@ncsu.edu)
 
 
-CC = g++
+CC = $(CXX)
 OPT = -O3
 TOP = ..
 INC = -I$(TOP) -I$(TOP)/lib
@@ -31,22 +31,27 @@ DEFINES = -DGZSTREAM_NAMESPACE=gz
 FLAGS = -std=c++17 $(INC) $(LIBS) $(OPT) $(DEFINES)
 
 ifeq ($(DEBUG), 1)
-	CC += -ggdb3
+	DEBUG_FLAGS = -ggdb3
 endif
 
 OBJ = cbp.o my_value_predictor.o parameters.o uarchsim.o cache.o bp.o resource_schedule.o gzstream.o
 all: libcbp.a
 
-libcbp.a: $(OBJ)
-	$(AR) rcs $@ $^
+COMPILE_CMD = $(CC) $(DEBUG_FLAGS) $(CPPFLAGS) $(CXXFLAGS) $(FLAGS)
+LINK_CMD = $(AR) rcs
 
-%.o: %.cc Makefile
-	$(CC) $(FLAGS) -MMD -MP -c -o $@ $<
+libcbp.a: $(OBJ) .link-options
+	$(LINK_CMD) $@ $(filter-out .link-options,$^)
+
+%.o: %.cc Makefile .compile-options
+	$(COMPILE_CMD) -MMD -MP -c -o $@ $<
 
 $(foreach o,$(OBJ),$(if $(wildcard $(o:.o=.d)),,$(eval $(o): FORCE)))
 -include $(OBJ:.o=.d)
 
 .PHONY: clean FORCE
 
+include ../build-options.mk
+
 clean:
-	rm -f *.o *.d libcbp.a
+	rm -f .compile-options .link-options *.o *.d libcbp.a
