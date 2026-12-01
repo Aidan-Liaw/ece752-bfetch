@@ -35,18 +35,18 @@ ifeq ($(DEBUG), 1)
 endif
 
 OBJ = cbp.o my_value_predictor.o parameters.o uarchsim.o cache.o bp.o resource_schedule.o gzstream.o
-DEPS = $(TOP)/cbp.h bfetch.h core_lookahead.h stride_prefetcher.h value_predictor_interface.h sim_common_structs.h my_value_predictor.h trace_reader.h fifo.h parameters.h uarchsim.h cache.h bp.h resource_schedule.h gzstream.h
-
 all: libcbp.a
 
 libcbp.a: $(OBJ)
-	ar r $@ $^
+	$(AR) rcs $@ $^
 
-%.o: %.cc $(DEPS)
-	$(CC) $(FLAGS) -c -o $@ $<
+%.o: %.cc Makefile
+	$(CC) $(FLAGS) -MMD -MP -c -o $@ $<
 
+$(foreach o,$(OBJ),$(if $(wildcard $(o:.o=.d)),,$(eval $(o): FORCE)))
+-include $(OBJ:.o=.d)
 
-.PHONY: clean
+.PHONY: clean FORCE
 
 clean:
-	rm -f *.o libcbp.a
+	rm -f *.o *.d libcbp.a

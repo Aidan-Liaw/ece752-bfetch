@@ -393,11 +393,15 @@ struct TraceReader
     // If it is odd, it means that it will contain the high order bits of the SIMD register.
     uint8_t start_fp_reg;
 
-    // Note that there is no check for trace existence, so modify to suit your needs.
     TraceReader(const char * trace_name)
     {
         dpressed_input = new gz::igzstream();
         dpressed_input->open(trace_name, std::ios_base::in | std::ios_base::binary);
+
+        if (!*dpressed_input) {
+            std::cerr << "Cannot open trace " << trace_name << std::endl;
+            std::exit(EXIT_FAILURE);
+        }
 
         mTotalPieces = 0;
         mMemPieces = 0;
@@ -667,6 +671,18 @@ struct TraceReader
 
     // Read bytes from the trace and populate a buffer object.
     // Returns true if something was read from the trace, false if we the trace is over.
+    [[noreturn]] void trace_read_error() const
+    {
+        std::cerr << "Incomplete or unreadable trace record after " << nInstr << " instructions" << std::endl;
+        std::exit(EXIT_FAILURE);
+    }
+
+    template <class T>
+    void read_field(T &field)
+    {
+        if (!dpressed_input->read(reinterpret_cast<char *>(&field), sizeof(field))) trace_read_error();
+    }
+
     bool readInstr()
     {
         // Trace Format :
@@ -697,12 +713,13 @@ struct TraceReader
 
         dpressed_input->read((char*) &mInstr.mPc, sizeof(mInstr.mPc));
 
-        if(dpressed_input->eof())
+        if(dpressed_input->eof() && dpressed_input->gcount() == 0 && !dpressed_input->bad())
         {
             std::cout<<"EOF"<<std::endl;
             return false;
         }
 
+        if (!*dpressed_input) trace_read_error();
         // reset bookkeeping variables
         mTotalPieces = 0;
         mMemPieces = 0;
@@ -714,52 +731,52 @@ struct TraceReader
         // default NextPc
         mInstr.mNextPc = mInstr.mPc + 4;
 
-        dpressed_input->read((char*) &mInstr.mType, sizeof(mInstr.mType));
+        read_field(mInstr.mType);
 
         assert(mInstr.mType != InstClass::undefInstClass);
 
         //EffAddr is the base address
         if(mInstr.mType == InstClass::loadInstClass || mInstr.mType == InstClass::storeInstClass)
         {
-            dpressed_input->read((char*) &mInstr.mEffAddr, sizeof(mInstr.mEffAddr));
-            dpressed_input->read((char*) &mInstr.mMemSize, sizeof(mInstr.mMemSize));
-            dpressed_input->read((char*) &mInstr.mBaseUpd, sizeof(mInstr.mBaseUpd));
+            read_field(mInstr.mEffAddr);
+            read_field(mInstr.mMemSize);
+            read_field(mInstr.mBaseUpd);
             if(mInstr.mType == InstClass::storeInstClass)
             {
-                dpressed_input->read((char*) &mInstr.mHasRegOffset, sizeof(mInstr.mHasRegOffset));
+                read_field(mInstr.mHasRegOffset);
             }
         }
 
         if(is_br(mInstr.mType))
         {
-            dpressed_input->read((char*) &mInstr.mTaken, sizeof(mInstr.mTaken));
+            read_field(mInstr.mTaken);
             if(!is_cond_br(mInstr.mType))
             {
                 assert(mInstr.mTaken);
             }
             if(mInstr.mTaken)
             {
-                dpressed_input->read((char*) &mInstr.mNextPc, sizeof(mInstr.mNextPc));
+                read_field(mInstr.mNextPc);
             }
         }
 
-        dpressed_input->read((char*) &mInstr.mNumInRegs, sizeof(mInstr.mNumInRegs));
+        read_field(mInstr.mNumInRegs);
 
         // capture logical src reg
         for(auto i = 0; i != mInstr.mNumInRegs; i++)
         {
             uint8_t inReg;
-            dpressed_input->read((char*) &inReg, sizeof(inReg));
+            read_field(inReg);
             mInstr.mInRegs.push_back(inReg);
         }
 
-        dpressed_input->read((char*) &mInstr.mNumOutRegs, sizeof(mInstr.mNumOutRegs));
+        read_field(mInstr.mNumOutRegs);
 
         // capture logical dst reg
         for(auto i = 0; i != mInstr.mNumOutRegs; i++)
         {
             uint8_t outReg;
-            dpressed_input->read((char*) &outReg, sizeof(outReg));
+            read_field(outReg);
             mInstr.mOutRegs.push_back(outReg);
         }
 
@@ -775,7 +792,7 @@ struct TraceReader
         {
             uint64_t val;
 
-            dpressed_input->read((char*) &val, sizeof(val));
+            read_field(val);
 
             const bool matching_base_upd = base_update_present && mInstr.mBaseUpdReg.value() == mInstr.mOutRegs[i];
             if(matching_base_upd) // capture base_upd_val and skip pushing it to OutRegVal
@@ -792,7 +809,7 @@ struct TraceReader
                 if(!reg_is_int(mInstr.mOutRegs[i]))
                 {
                     assert(!is_store(mInstr.mType) && "Stores don't expect base updates for FP/SIMD/SVE regs");
-                    dpressed_input->read((char*) &val, sizeof(val));
+                    read_field(val);
                     mInstr.mOutRegsValues.push_back(val);
                     if(val != 0)
                     {

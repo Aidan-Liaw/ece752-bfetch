@@ -4,6 +4,8 @@ traces/
 # Build outputs. Rebuild with make inside the cbp-dev container. bin/ keeps the frozen binaries
 # that produced each results folder, since RUNLTS results can shift between builds.
 *.o
+cbp2025/**/*.d
+cbp2025/*.d
 *.a
 cbp2025/cbp
 cbp2025/cbp_runlts

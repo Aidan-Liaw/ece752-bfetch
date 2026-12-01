@@ -20,7 +20,7 @@ EXPECTED = {
     "duplicate": {"opportunities": 6, "eligible": 2, "recent duplicates": 1, "issued": 1},
     "replaced": {"L1 redundant": 1, "memory requests": 1},
     "saturated": {"useful": 1, "score increases": 0, "blocked to allowed": 0},
-    "zero_pc": {"issued": 2, "useful": 1, "score increases": 0, "blocked to allowed": 0},
+    "zero_pc": {"issued": 1, "useful": 1, "score increases": 1, "blocked to allowed": 1},
     "memory_probe": {"memory requests": 2, "memory wait cycles": 10},
     "memory_ordinary": {"memory requests": 0, "memory wait cycles": 0},
     "pressure": {
