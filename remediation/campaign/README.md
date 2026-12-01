@@ -4,7 +4,7 @@
 
 ## Run a complete local demonstration
 
-Use a clean Linux checkout, Python 3.9+ with zlib and matplotlib 3.10.8 for the tested renderer. Keep all generated files on a filesystem supporting POSIX advisory locks, hard links, same-directory rename and fsync. Save the campaign ID and plan checksum independently of the result directory. When returning to the trial, compare with that original declaration.
+Use a clean Linux checkout, Python 3.10+ with zlib and matplotlib 3.10.8 for this complete demo. The execution worker alone supports Python 3.9+. Keep all generated files on a filesystem supporting POSIX advisory locks, hard links, same-directory rename and fsync. Save the campaign ID and plan checksum independently of the result directory. When returning to the trial, compare with that original declaration.
 
 ```bash
 set -euo pipefail
@@ -16,8 +16,8 @@ id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["campaign_i
 python3 "$camp/manifest.py" check "$trial/plan.json" --expect-id "$id"
 bash scripts/run_main.sh "$trial/plan.json" "$trial/raw" --assets "$trial/assets" --workers 2 --timeout 120
 python3 "$camp/runner.py" status "$trial/plan.json" "$trial/raw" --assets "$trial/assets"
-export MPLCONFIGDIR="$trial/mpl-cache"
-python3 "$camp/analysis.py" --plan "$trial/plan.json" --assets "$trial/assets" --results "$trial/raw" --out "$trial/derived"
+export MPLCONFIGDIR="$trial/mpl-cache" XDG_CACHE_HOME="$trial/cache"
+python3 "$camp/analysis.py" --plan "$trial/plan.json" --assets "$trial/assets" --results "$trial/raw" --expect-id "$id" --out "$trial/derived"
 ```
 
 The eight required cells use two bundled traces, a p0/p64 pair, stride and no-prefetch. Each slot supervises one single-process executable. A nonzero run, collection or status exit means the plan is unresolved. Inspect the named run and preserved stdout/stderr, then rerun the identical plan against the same raw root. Outputs with insufficient provenance belong to the historical archive.

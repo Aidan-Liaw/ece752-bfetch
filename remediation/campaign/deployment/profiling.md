@@ -26,3 +26,37 @@ Each accepted trial reports `validated_jobs_per_hour`, computed as 3600 × expec
 ## Derive CHTC requests per sequential group
 
 Set `request_cpus = 1`. Include the Python interpreter/launcher and actual staged executable, its libraries, trace and any decompression in measurements on a matched execution environment. For an initial estimate use 1.25 × the largest measured simultaneous job RSS and 1.25 × the largest total sandbox footprint, rounded up to whole MiB. Require at least the byte sum of the guaranteed staged files, worker and expected return data. Keep persistent storage and temporary scratch budgets separate. For sequential grouping, scratch may include accumulated completed member outputs. Use transfer byte totals and CHTC event-log resource usage for a few representative successful campus jobs to revise the estimates. The margin is a planning assumption. A hold, eviction or memory-heavy outlier can require a larger class or smaller group. The small fixture defaults cannot size a corpus job. [CHTC submission and event-log resource accounting](https://chtc.cs.wisc.edu/uw-research-computing/htcondor-job-submission/) · [CHTC resource units](https://chtc.cs.wisc.edu/uw-research-computing/condor-submit-quick-ref/)
+
+## Retained cloud measurement
+
+One cold result directory at clean revision `54c632d037890a91cc1c035751da3f6fa394e502` held the two required transport-fixture arms on the bundled integer trace. At two workers, both the run and the independent coverage check exited zero. Across 0.990 s of measured driver time, the largest process used 62,080 KiB peak RSS. Sampling at 0.05 s observed up to 110,172 KiB concurrent process-tree RSS and 2,818,781 bytes of private scratch plus result files. The supervisor collected 19 periodic samples. These values describe the cloud machine and Python fixture. They do not estimate native-simulator memory or campus throughput. The archive includes the frozen plan, profile, separate raw worker streams, manifests, receipts, current pointers, and run/status stdout and stderr. Its sample input and controlled executable come from the pinned Git tree. [Observed cloud trial](evidence/linux-profile.tar.gz)
+
+Verify from the repository root. The commands recreate the asset store from the exact source snapshot and compare a fresh independent status check to the stored bytes.
+
+```bash
+set -eu
+rev=54c632d037890a91cc1c035751da3f6fa394e502
+archive=remediation/campaign/deployment/evidence/linux-profile.tar.gz
+echo "1b689b0d746c36d04fc63cbb1d6ae9aedab61acf12f3b3f7b9288659f6cd937d  $archive" | sha256sum -c -
+verify=$(mktemp -d)
+tar xzf "$archive" -C "$verify"
+git worktree add --detach "$verify/source" "$rev"
+mkdir "$verify/assets"
+for path in remediation/campaign/fixtures/simulator.py cbp2025/sample_traces/int/sample_int_trace.gz; do
+  file="$verify/source/$path"
+  digest=$(sha256sum "$file" | cut -d' ' -f1)
+  cp "$file" "$verify/assets/$digest"
+done
+python3 "$verify/source/remediation/campaign/runner.py" status "$verify/plan.json" "$verify/w2/results" \
+  --assets "$verify/assets" > "$verify/fresh-status.json"
+cmp "$verify/w2/status.stdout" "$verify/fresh-status.json"
+cat "$verify/w2/profile.json"
+python3 "$verify/source/remediation/campaign/deployment/test_profile.py"
+```
+
+To repeat the measurement on the same plan and input bytes, run the command below. Observed timings, memory, attempt IDs and host context are specific to each trial.
+
+```bash
+python3 "$verify/source/remediation/campaign/deployment/profile.py" "$verify/plan.json" \
+  "$verify/assets" "$verify/new-trial" --workers 2 --timeout 120 --sample-seconds 0.05
+```
