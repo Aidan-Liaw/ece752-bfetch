@@ -402,7 +402,7 @@ void uarchsim_t::eval_retire(std::ostream& activity_trace, bool& activity_observ
       window.pop_front();
       notify_instr_commit(w.seq_no, w.piece, w.PC, w.pred_taken, w.exec_info, current_cycle);
       if (BFETCH_ENABLE)
-         bfetch.on_commit(w.PC, w.exec_info);
+         bfetch.on_commit(w.PC, w.exec_info, w.pred_taken);
       if (VP_ENABLE && !VP_PERFECT)
          updatePredictor(w.seq_no, w.addr, w.value, w.latency);
    }
@@ -794,13 +794,7 @@ void uarchsim_t::step(db_t *inst)
        // Taken branch constraint.
        if(FETCH_STOP_AT_TAKEN && inst->is_taken)
        {
-           const bool taken_branch = (is_cond_br(inst->insn_class) && (inst->next_pc != (inst->pc + 4))) || is_uncond_br(inst->insn_class);
-           if(!taken_branch)
-           {
-               std::cout<<activity_trace.str()<<std::endl;
-               std::cout<<"FailingInstr"<<*inst<<std::endl;
-           }
-           assert(taken_branch);
+           assert(is_branch);
            stop = true;
        }
 
@@ -824,9 +818,7 @@ void uarchsim_t::step(db_t *inst)
       assert(brecs && !brecs->empty() && brecs->front().pc == inst->pc);
       bfetch.on_branch_decode(*brecs, predict_cycle + DQ_LATENCY);
    }
-   const bool predictor_mispred = BP.predict(seq_no, piece, inst->insn_class, inst->pc, inst->next_pc, predict_cycle);
-   if (BFETCH_ENABLE && is_branch)
-      bfetch.on_branch_fetch(brecs->front(), !predictor_mispred);
+   const bool predictor_mispred = BP.predict(seq_no, piece, inst->insn_class, inst->pc, inst->is_taken, inst->next_pc, predict_cycle);
    if (predictor_mispred && !PERFECT_BRANCH_PRED)
    {
        br_mispred = true;

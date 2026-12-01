@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 #include "sim_common_structs.h"
@@ -43,31 +44,37 @@ class TournamentPredictor
     std::array<uint8_t, 1 << GHIST_BITS> choice;   // >= 2 selects the global prediction
 
     static uint8_t sat(uint8_t c, bool up, uint8_t max) { return up ? (c < max ? c + 1 : c) : (c > 0 ? c - 1 : c); }
+public:
     static size_t lht_index(uint64_t pc) { return (pc >> 2) & ((1u << LHT_BITS) - 1); }
 
-public:
+    struct Prediction {
+        uint16_t local_index = 0;
+        bool local = false, global = false, taken = false;
+    };
+
     TournamentPredictor() { local_pht.fill(3); global_pht.fill(1); choice.fill(2); }
 
     uint16_t local_history(uint64_t pc) const { return lht[lht_index(pc)]; }
+    static uint16_t advance_local(uint16_t h, bool taken) { return ((h << 1) | taken) & LMASK; }
 
-    bool predict(uint64_t ghist, uint16_t lhist) const
+    Prediction predict(uint64_t ghist, uint16_t lhist) const
     {
-        const bool local = local_pht[lhist & LMASK] >= 4;
+        const auto index = static_cast<uint16_t>(lhist & LMASK);
+        const bool local = local_pht[index] >= 4;
         const bool global = global_pht[ghist & GMASK] >= 2;
-        return choice[ghist & GMASK] >= 2 ? global : local;
+        return {index, local, global, choice[ghist & GMASK] >= 2 ? global : local};
     }
 
-    void update(uint64_t pc, uint64_t ghist, bool taken)
+    void update(uint64_t pc, uint64_t ghist, const Prediction &prediction, bool taken)
     {
-        uint16_t &lh = lht[lht_index(pc)];
-        uint8_t &lc = local_pht[lh & LMASK];
+        uint8_t &lc = local_pht[prediction.local_index];
         uint8_t &gc = global_pht[ghist & GMASK];
-        const bool local = lc >= 4, global = gc >= 2;
-        if (local != global)
-            choice[ghist & GMASK] = sat(choice[ghist & GMASK], global == taken, 3);
+        if (prediction.local != prediction.global)
+            choice[ghist & GMASK] = sat(choice[ghist & GMASK], prediction.global == taken, 3);
         lc = sat(lc, taken, 7);
         gc = sat(gc, taken, 3);
-        lh = ((lh << 1) | taken) & LMASK;
+        auto &lh = lht[lht_index(pc)];
+        lh = advance_local(lh, taken);
     }
 };
 
@@ -84,19 +91,21 @@ class PathConfidence
     static size_t index(uint64_t pc, uint64_t ghist) { return ((pc >> 2) ^ ((ghist & 0xff) << 3)) % ENTRIES; }
 
 public:
+    uint8_t level(uint64_t pc, uint64_t ghist) const { return jrs[index(pc, ghist)]; }
+
     double probability(uint64_t pc, uint64_t ghist) const
     {
         const uint8_t level = jrs[index(pc, ghist)];
         return (correct[level] + 1.0) / (total[level] + 2.0);
     }
 
-    void update(uint64_t pc, uint64_t ghist, bool was_correct)
+    void update(uint64_t pc, uint64_t ghist, uint8_t predicted_level, bool was_correct)
     {
         uint8_t &level = jrs[index(pc, ghist)];
-        correct[level] += was_correct;
-        if (++total[level] >= (1u << 16)) {   // halve the counts so the rates keep adapting
-            correct[level] >>= 1;
-            total[level] >>= 1;
+        correct[predicted_level] += was_correct;
+        if (++total[predicted_level] >= (1u << 16)) {   // halve the counts so the rates keep adapting
+            correct[predicted_level] >>= 1;
+            total[predicted_level] >>= 1;
         }
         level = was_correct ? std::min<uint8_t>(level + 1, 15) : 0;
     }
@@ -148,6 +157,8 @@ public:
 
     void configure(const Config &c, CoreLookahead *core_lookahead)
     {
+        // A configuration starts a fresh experiment, including queued snapshots and monitors.
+        *this = BFetch{};
         mode = c.predictor;
         conf_threshold = c.conf_threshold;
         depth_limit = std::min(c.max_depth, MAX_DEPTH_LIMIT);
@@ -185,6 +196,15 @@ public:
         // against that value absorb how far the ARF lags behind fetch, and the lookahead reads
         // the same lagging ARF, so the lag cancels out.
         DecodeSnapshot s;
+        const BranchRecord &branch = recs.front();
+        s.pc = branch.pc;
+        s.conditional = branch.cond;
+        if (branch.cond) {
+            s.ghist = ghist;
+            s.prediction = tournament.predict(ghist, tournament.local_history(branch.pc));
+            s.confidence_level = confidence.level(branch.pc, ghist);
+        }
+        if (branch.indirect) s.target = btb_lookup(branch.pc);
         for (int r = 0; r < 32; r++) s.valid[r] = read_arf(r, decode_cycle, s.value[r]);
         decode_snaps.push_back(s);
 
@@ -194,31 +214,9 @@ public:
             ++stat_engine_busy;
     }
 
-    // After the core's predictor has handled the branch: train the tournament predictor, the
-    // confidence estimator and the target table, as the main pipeline would at fetch.
-    void on_branch_fetch(const BranchRecord &b, bool core_correct)
-    {
-        if (b.cond) {
-            const bool tp = tournament.predict(ghist, tournament.local_history(b.pc));
-            ++stat_tournament_cond;
-            stat_tournament_correct += (tp == b.taken);
-            const bool correct = mode == LookaheadPredictor::Oracle ? true
-                               : mode == LookaheadPredictor::Tournament ? (tp == b.taken)
-                               : core_correct;
-            confidence.update(b.pc, ghist, correct);
-            tournament.update(b.pc, ghist, b.taken);
-            ghist = (ghist << 1) | b.taken;
-        }
-        if (b.indirect) {
-            uint64_t t;
-            ++indirect_total;
-            indirect_correct += btb_lookup(b.pc, t) && t == b.next_pc;
-        }
-        if (b.taken) btb_update(b.pc, b.next_pc);
-    }
-
-    // An instruction commits: learn BrTC links and MHT offsets in program order.
-    void on_commit(uint64_t pc, const ExecuteInfo &ei)
+    // Branch retirement supplies direction, target and the core's recorded prediction.
+    // The optional prediction is required for conditional branches in Core mode.
+    void on_commit(uint64_t pc, const ExecuteInfo &ei, std::optional<bool> core_prediction = std::nullopt)
     {
         const InstClass cls = ei.dec_info.insn_class;
         if (cls == InstClass::loadInstClass && bb_valid && ei.mem_va.has_value() && !ei.dec_info.src_reg_info.empty()) {
@@ -236,6 +234,24 @@ public:
             bb_valid = !decode_snaps.empty();
             if (bb_valid) {   // branches commit in the order they decoded
                 bb_snap = decode_snaps.front();
+                assert(bb_snap.pc == pc && bb_snap.conditional == is_cond_br(cls));
+                bool taken = true;
+                if (is_cond_br(cls)) {
+                    taken = ei.taken.value();
+                    const bool correct = bb_snap.prediction.taken == taken;
+                    ++stat_tournament_cond;
+                    stat_tournament_correct += correct;
+                    const bool drive_correct = mode == LookaheadPredictor::Oracle ||
+                        (mode == LookaheadPredictor::Tournament ? correct : core_prediction.value() == taken);
+                    confidence.update(pc, bb_snap.ghist, bb_snap.confidence_level, drive_correct);
+                    tournament.update(pc, bb_snap.ghist, bb_snap.prediction, taken);
+                    ghist = (ghist << 1) | taken;
+                }
+                if (is_uncond_ind_br(cls)) {
+                    ++indirect_total;
+                    indirect_correct += bb_snap.target == target;
+                }
+                if (taken) btb_update(pc, target);
                 decode_snaps.pop_front();
             }
         }
@@ -383,6 +399,9 @@ public:
         printf("Retry recovered PCs :%zu\n", recovered_pcs.size());
         printf("Retry recovered PCs later allowed :%zu\n", recovered_pcs.size() - awaiting_allowed.size());
         printf("Tournament cond branches :%lu\n", stat_tournament_cond);
+        const auto pending = std::count_if(decode_snaps.begin(), decode_snaps.end(),
+                                           [](const auto &s) { return s.conditional; });
+        printf("Tournament cond branches pending commit :%zu\n", static_cast<size_t>(pending));
         printf("Tournament cond correct :%lu\n", stat_tournament_correct);
     }
 
@@ -400,7 +419,15 @@ private:
     };
     struct MHTEntry { bool valid = false; uint64_t key = 0; std::array<RegHistory, REGS_PER_MHT_ENTRY> regs{}; uint8_t victim = 0; };
     struct RegWrite { uint64_t seq = 0; uint64_t value = 0; uint64_t ready = MAX_CYCLE; };
-    struct DecodeSnapshot { std::array<uint64_t, 32> value{}; std::array<bool, 32> valid{}; };
+    struct DecodeSnapshot {
+        std::array<uint64_t, 32> value{};
+        std::array<bool, 32> valid{};
+        uint64_t pc = 0, ghist = 0;
+        bool conditional = false;
+        TournamentPredictor::Prediction prediction{};
+        uint8_t confidence_level = 0;
+        std::optional<uint64_t> target;
+    };
 
     LookaheadPredictor mode = LookaheadPredictor::Oracle;
     double conf_threshold = 0.75;
@@ -416,7 +443,8 @@ private:
     PathConfidence confidence;
     uint64_t ghist = 0;
     uint64_t indirect_total = 0, indirect_correct = 0;
-    std::array<std::pair<uint64_t, uint64_t>, BTB_ENTRIES> btb{};
+    struct TargetEntry { uint64_t pc = 0, target = 0; bool valid = false; };
+    std::array<TargetEntry, BTB_ENTRIES> btb{};
 
     std::vector<BrTCEntry> brtc;
     std::vector<MHTEntry> mht;
@@ -474,15 +502,14 @@ private:
         return ((pc >> 2) * mult[t]) >> (64 - 11);
     }
 
-    bool btb_lookup(uint64_t pc, uint64_t &target) const
+    std::optional<uint64_t> btb_lookup(uint64_t pc) const
     {
         const auto &e = btb[(pc >> 2) % BTB_ENTRIES];
-        if (e.first != pc) return false;
-        target = e.second;
-        return true;
+        if (e.valid && e.pc == pc) return e.target;
+        return std::nullopt;
     }
 
-    void btb_update(uint64_t pc, uint64_t target) { btb[(pc >> 2) % BTB_ENTRIES] = {pc, target}; }
+    void btb_update(uint64_t pc, uint64_t target) { btb[(pc >> 2) % BTB_ENTRIES] = {pc, target, true}; }
 
     double indirect_probability() const { return (indirect_correct + 1.0) / (indirect_total + 2.0); }
 
@@ -673,11 +700,12 @@ private:
                         stat_shadow_correct_d[depth] += (core->predict(pc) == truth->taken);
                     }
                 } else if (mode == LookaheadPredictor::Tournament) {
+                    const size_t index = TournamentPredictor::lht_index(pc);
                     uint16_t lh = tournament.local_history(pc);
                     for (int i = n_local - 1; i >= 0; i--)
-                        if (local_spec[i].first == pc) { lh = local_spec[i].second; break; }
-                    dir = tournament.predict(la_ghist, lh);
-                    local_spec[n_local++] = {pc, static_cast<uint16_t>((lh << 1) | dir)};
+                        if (local_spec[i].first == index) { lh = local_spec[i].second; break; }
+                    dir = tournament.predict(la_ghist, lh).taken;
+                    local_spec[n_local++] = {index, TournamentPredictor::advance_local(lh, dir)};
                 } else {
                     dir = core->predict(pc);
                 }
@@ -692,7 +720,11 @@ private:
             uint64_t target = pc + 4;
             if (dir) {
                 if (mode == LookaheadPredictor::Oracle) target = truth->next_pc;   // the oracle knows indirect targets too
-                else if (!btb_lookup(pc, target)) { reason = StopNoTarget; break; }
+                else {
+                    const auto predicted = btb_lookup(pc);
+                    if (!predicted) { reason = StopNoTarget; break; }
+                    target = *predicted;
+                }
             }
             if (indirect && mode != LookaheadPredictor::Oracle) p *= indirect_probability();
             conf *= p;

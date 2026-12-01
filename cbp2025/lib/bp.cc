@@ -70,9 +70,8 @@ bp_t::~bp_t() {
 
 // Returns true if instruction is a mispredicted branch.
 // Also updates all branch predictor structures as applicable.
-bool bp_t::predict(uint64_t seq_no, uint8_t piece, InstClass inst_class, uint64_t pc, uint64_t next_pc, const uint64_t pred_cycle)
+bool bp_t::predict(uint64_t seq_no, uint8_t piece, InstClass inst_class, uint64_t pc, bool taken, uint64_t next_pc, const uint64_t pred_cycle)
 {
-   bool taken = false;
    bool pred_taken = false;
    uint64_t pred_target;
    bool misp;
@@ -80,9 +79,6 @@ bool bp_t::predict(uint64_t seq_no, uint8_t piece, InstClass inst_class, uint64_
    if (inst_class == InstClass::condBranchInstClass)
    {
       // CONDITIONAL BRANCH
-
-      // Determine the actual taken/not-taken outcome.
-      taken = (next_pc != (pc + 4));
 
       // Make prediction.
       //pred_taken= TAGESCL->GetPrediction (pc);
