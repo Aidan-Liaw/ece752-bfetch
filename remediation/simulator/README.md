@@ -13,6 +13,23 @@
 
 [Cycle phases and visibility](ordering.md) · [Control path](diagrams/cycle-order.svg) · [Measured timing](event-verification.md)
 
+## Bundled workloads
+
+Cycles cover the entire trace through last retirement. Each cell ran twice in a new process with identical stdout. INT contains 997,301 architectural instructions and FP contains 997,741. These checks use within-build period pairs on both bundled traces. The archived training cohorts are outside this comparison.
+
+| Workload and configuration | Checkpoint p0 → p64 | Corrected p0 → p64 | Corrected p64 − p0 |
+|---|---:|---:|---:|
+| INT, perfect core, oracle lookahead, stride off | 309,105 → 308,240 | 580,223 → 579,976 | −247 |
+| INT, real conditional TAGE, core lookahead, stride off | 334,355 → 334,051 | 616,401 → 616,120 | −281 |
+| INT, real conditional TAGE, core lookahead, stride on, W=20 | 336,799 → 336,759 | 587,338 → 586,898 | −440 |
+| FP, perfect core, oracle lookahead, stride off | 156,338 → 156,338 | 478,468 → 478,468 | 0 |
+| FP, real conditional TAGE, core lookahead, stride off | 197,042 → 197,042 | 529,366 → 529,366 | 0 |
+| FP, real conditional TAGE, core lookahead, stride on, W=20 | 195,307 → 195,307 | 525,923 → 525,923 | 0 |
+
+All 3,823 issued INT oracle p64 probes reconcile at EOF. There were 3,110 redundant requests, two positive outcomes, 257 unused evictions and 454 untouched resident owners. On FP the three enabled pairs issued 773, 453 and 324 probes respectively. None produced a positive outcome. [All cells and raw reports](verification/README.md)
+
+**The largest cycle change also occurs with prefetching disabled.** INT/FP no-prefetch runs moved from 368,526/196,936 cycles at the checkpoint to 652,480/529,052. The repaired normal path waits for older unknown store addresses before issuing a load. A diagnostic that kept all the other repairs and allowed an oracle to bypass only provably disjoint unknown stores produced 374,165/223,600 cycles. INT oracle p0/p64 in that intervention took 309,889/308,740 cycles. This isolates a substantial modeled cost from the retry policy and leaves residual differences attributable collectively to the other model changes. Choosing the load/store disambiguation design is a prerequisite for using the absolute runtimes or anticipated retry effect as a hardware prediction. [One-change intervention](verification/store_sensitivity.py) · [All six raw reports](verification/store-sensitivity.json.gz)
+
 ## Findings and dispositions
 
 The independent audit is the starting evidence. These references identify the checkpoint locations and the experiments that can distinguish the original implementation from its correction. The complete corrective diff is bounded by the two immutable source revisions. [Audit index](../../audit/README.md) · [Corrective diff](https://github.com/Aidan-Liaw/ece752-bfetch/compare/0449ce48fe5c93c5ebd7d3b100be069fb1fb34bb...4d7409c75fcea4b3ee2692d38ccdda2c2a3f9035)
@@ -31,7 +48,7 @@ The independent audit is the starting evidence. These references identify the ch
 | Header dependencies, stale linking, permissive/narrowed options and address overflow, `cbp2025/{,lib/}Makefile`, `cbp.cc:51–354`, `bfetch.h:621` | Corrected. Both make levels follow transitive includes and effective commands. Invalid numeric syntax, narrowing and inconsistent active cache geometry fail early. Address deltas multiply modulo 2⁶⁴. Truncated input fails instead of publishing a partial report. [Source links and fault injection](shared.md) |
 | Delayed predictor callbacks, true future history and taken-to-fallthrough direction scoring, `bp.cc:80–165`, `uarchsim.cc:814–855` | Shared integration corrected. Fetch captures the prediction; resolved history publishes in branch order. The bundled adapter refreshes its lookup identity before the delayed callback. Traced direction and actual successor are distinct. [Adapter discriminator and branch trace](resolved-history.md) |
 | Periodic phase, aliasing, no per-PC fairness, bucketed bandwidth, idealized cache hierarchy | Retained modeling choices. Every Nth blocked candidate is eligible before duplicate/capacity checks. At W=20 requests can start at 19 and 20 in different buckets. W uses LLC blocks (128 B by default). The model has no finite miss buffer, writeback bus or multiplicity limit on coincident fills. [Audit bandwidth test](../../audit/hardware/limits.txt) · [Hardware requirements](bfetch.md) |
-| Conditional predictor internals, frozen RUNLTS, historical selection, campaign manifests and campus transfer | External dependencies. The published modified RUNLTS source is absent. Task 3B owns predictor isolation/reset, 3C owns experiment controls and 3D owns historical reconstruction. Archived IPC and binaries retain their original meaning. [Predictor evidence](../../audit/predictors/README.md) · [Method audit](../../audit/method/README.md) |
+| Conditional predictor internals, frozen RUNLTS, historical selection, campaign manifests and campus transfer | External dependencies. The published modified RUNLTS source is absent. Task 3B owns predictor isolation/reset, 3C owns experiment controls and 3D owns historical reconstruction. Task 3A partially addresses predictor integrity through callback identity and the shadow guard. Predictor-private RNG isolation and a source-built RUNLTS remain open. Archived IPC and binaries retain their original meaning. [Predictor evidence](../../audit/predictors/README.md) · [Method audit](../../audit/method/README.md) |
 
 ## Integration contracts and limits
 
