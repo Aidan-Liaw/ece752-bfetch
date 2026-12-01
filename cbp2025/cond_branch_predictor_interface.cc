@@ -20,21 +20,41 @@
 #include "cbp2016_tage_sc_l.h"
 #include "my_cond_branch_predictor.h"
 #include "lib/core_lookahead.h"
+#include "lib/predictor_policy.h"
+#include <optional>
 #include <cassert>
 
 // B-Fetch's lookahead reads the bundled TAGE-SC-L through a private copy of its history.
 class TageScLLookahead : public CoreLookahead
 {
-    cbp_hist_t hist;
+    std::optional<TageLookahead> walk;
+    std::optional<uint64_t> conditional_lookup;
 public:
-    void begin() override { cbp2016_tage_sc_l.lookahead_begin(hist); }
-    bool predict(uint64_t pc) override { return cbp2016_tage_sc_l.lookahead_predict(pc, hist); }
+    bool supports_isolated_observation() const override { return true; }
+    void begin() override
+    {
+        if (walk) throw std::logic_error("overlapping TAGE lookahead contexts");
+        cbp2016_tage_sc_l.lookahead_begin(walk.emplace());
+    }
+    bool predict(uint64_t pc) override
+    {
+        conditional_lookup = pc;
+        return cbp2016_tage_sc_l.lookahead_predict(pc, walk.value());
+    }
+    void end() override { conditional_lookup.reset(); walk.reset(); }
     void push(uint64_t pc, bool cond, bool indirect, bool taken, uint64_t target) override
     {
         const int br_type = cond ? 1 : (indirect ? 2 : 0);   // same mapping as spec_update below
-        cbp2016_tage_sc_l.lookahead_push(pc, br_type, taken, target, hist);
+        if (cond && conditional_lookup != pc)
+            throw std::logic_error("TAGE conditional push does not own matching lookup");
+        cbp2016_tage_sc_l.lookahead_push(pc, br_type, taken, target, walk.value());
+        conditional_lookup.reset();
     }
 };
+
+static uint64_t initial_seed;
+const char *linked_predictor_family() { return "tage-sc-l"; }
+uint64_t linked_predictor_seed() { return initial_seed; }
 
 CoreLookahead *get_core_lookahead()
 {
@@ -51,7 +71,9 @@ CoreLookahead *get_core_lookahead()
 void beginCondDirPredictor()
 {
     // setup sample_predictor
+    get_core_lookahead()->end();
     cbp2016_tage_sc_l.setup();
+    initial_seed = cbp2016_tage_sc_l.active_hist.seed;
     cond_predictor_impl.setup();
 }
 
@@ -115,19 +137,14 @@ void spec_update(uint64_t seq_no, uint8_t piece, uint64_t pc, InstClass inst_cla
             assert(false);
     }
 
-    if(inst_class == InstClass::condBranchInstClass)
-    {
-        // HistoryUpdate consumes loop-hit scratch from the most recent lookup.
-        // Recompute it for this PC and the history being advanced. This lookup
-        // leaves per-instruction prediction checkpoints and the active walk intact.
-        cbp2016_tage_sc_l.lookahead_predict(pc, cbp2016_tage_sc_l.active_hist);
+    if (CORE_HISTORY_POLICY == CoreHistoryPolicy::ResolvedPrefix)
+        cbp2016_tage_sc_l.publish_resolved(pc, br_type, pred_dir, resolve_dir, next_pc);
+    else if (is_cond_br(inst_class))
         cbp2016_tage_sc_l.history_update(seq_no, piece, pc, br_type, pred_dir, resolve_dir, next_pc);
-        cond_predictor_impl.history_update(seq_no, piece, pc, resolve_dir, next_pc);
-    }
     else
-    {
         cbp2016_tage_sc_l.TrackOtherInst(pc, br_type, pred_dir, resolve_dir, next_pc);
-    }
+    if (is_cond_br(inst_class))
+        cond_predictor_impl.history_update(seq_no, piece, pc, resolve_dir, next_pc);
 
 }
 
@@ -169,7 +186,10 @@ void notify_instr_execute_resolve(uint64_t seq_no, uint8_t piece, uint64_t pc, c
         {
             const bool _resolve_dir = _exec_info.taken.value();
             const uint64_t _next_pc = _exec_info.next_pc;
-            cbp2016_tage_sc_l.update(seq_no, piece, pc, _resolve_dir, pred_dir, _next_pc);
+            if (CORE_HISTORY_POLICY == CoreHistoryPolicy::ResolvedPrefix)
+                cbp2016_tage_sc_l.train_checkpoint(cbp2016_tage_sc_l.get_unique_inst_id(seq_no, piece), pc, _resolve_dir);
+            else
+                cbp2016_tage_sc_l.update(seq_no, piece, pc, _resolve_dir, pred_dir, _next_pc);
             cond_predictor_impl.update(seq_no, piece, pc, _resolve_dir, pred_dir, _next_pc);
         }
         else
@@ -198,6 +218,7 @@ void notify_instr_commit(uint64_t seq_no, uint8_t piece, uint64_t pc, const bool
 //
 void endCondDirPredictor ()
 {
+    get_core_lookahead()->end();
     cbp2016_tage_sc_l.terminate();
     cond_predictor_impl.terminate();
 }

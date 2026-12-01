@@ -82,6 +82,7 @@ uarchsim_t::uarchsim_t()
       c.filter_threshold = BFETCH_FILTER_THRESHOLD;
       c.probe_period = BFETCH_PROBE_PERIOD;
       c.shadow = BFETCH_SHADOW;
+      c.training_policy = BFETCH_TRAINING_POLICY;
       bfetch.configure(c, (BFETCH_PRED == 2 || BFETCH_SHADOW) ? get_core_lookahead() : nullptr);
    }
 }
@@ -205,6 +206,9 @@ void uarchsim_t::step(db_t *inst)
                                   inst->is_taken, inst->next_pc, cycle);
    if (branch) {
       op->pred_taken = !is_cond_br(inst->insn_class) || (inst->is_taken != op->mispredicted);
+      if (BP.history_policy() == CoreHistoryPolicy::CbpFetch)
+         BP.resolve_history(op->seq, op->piece, inst->pc, inst->insn_class,
+                            inst->is_taken, op->pred_taken, inst->next_pc);
       branches.push_back(op);
       if (BFETCH_ENABLE) {
          bfetch.on_branch_prediction(inst->pc, is_cond_br(inst->insn_class), is_uncond_ind_br(inst->insn_class));
@@ -355,13 +359,10 @@ void uarchsim_t::writeback()
       auto op = branches.front();
       branches.pop_front();
       const auto &i = op->inst;
-      BP.resolve_history(op->seq, op->piece, i.pc, i.insn_class, i.is_taken, op->pred_taken, i.next_pc);
-      if (BFETCH_ENABLE) {
-         BranchRecord r;
-         r.pc = i.pc; r.next_pc = i.next_pc; r.taken = i.is_taken;
-         r.cond = is_cond_br(i.insn_class); r.indirect = is_uncond_ind_br(i.insn_class);
-         bfetch.on_branch_resolve(r, !op->mispredicted);
-      }
+      if (BP.history_policy() == CoreHistoryPolicy::ResolvedPrefix)
+         BP.resolve_history(op->seq, op->piece, i.pc, i.insn_class, i.is_taken, op->pred_taken, i.next_pc);
+      if (BFETCH_ENABLE && bfetch.training_policy() == BFetchTrainingPolicy::ResolvedPrefix)
+         bfetch.train_branch(i.pc, i.next_pc, i.is_taken, i.insn_class, op->pred_taken);
    }
    for (const auto &op : ops) {
       observe("COMPLETE", op->seq);
@@ -379,7 +380,12 @@ void uarchsim_t::retire()
       if (op == squash) squash.reset();
       observe("RETIRE", op->seq);
       notify_instr_commit(op->seq, op->piece, op->inst.pc, op->pred_taken, op->info, cycle);
-      if (BFETCH_ENABLE) bfetch.on_commit(op->inst.pc, op->info);
+      if (BFETCH_ENABLE) {
+         const auto &i = op->inst;
+         if (is_br(i.insn_class) && bfetch.training_policy() == BFetchTrainingPolicy::Retirement)
+            bfetch.train_branch(i.pc, i.next_pc, i.is_taken, i.insn_class, op->pred_taken);
+         bfetch.on_commit(i.pc, op->info);
+      }
       if (VP_ENABLE && !VP_PERFECT)
          updatePredictor(op->seq, op->info.mem_va.value_or(0xdeadbeef),
                          op->info.dec_info.dst_reg_info == RFFLAGS ? 0xdeadbeef : op->info.dst_reg_value.value_or(0xdeadbeef),

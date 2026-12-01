@@ -126,7 +126,7 @@ struct db_t
         }
         //if(insn_class == InstClass::condBranchInstClass || insn_class == InstClass::uncondDirectBranchInstClass || insn_class == InstClass::uncondIndirectBranchInstClass)
         if(is_br(entry.insn_class))
-            os << " ( tkn:" << (entry.next_pc != entry.pc + 4) << " tar: 0x" << std::hex << entry.next_pc << ") " << std::dec;
+            os << " ( tkn:" << entry.is_taken << " tar: 0x" << std::hex << entry.next_pc << ") " << std::dec;
 
         if(entry.A.valid)
         {

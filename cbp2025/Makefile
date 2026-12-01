@@ -37,7 +37,8 @@ ifeq ($(DEBUG), 1)
 endif
 
 .PHONY: all lib clean FORCE
-all: cbp cbp_runlts
+all: cbp
+# The separate cbp_runlts target requires the team-specific source adapter.
 
 # Let the submake check transitive dependencies. The archive's *actual*
 # modification time controls relinking in both predictor builds.

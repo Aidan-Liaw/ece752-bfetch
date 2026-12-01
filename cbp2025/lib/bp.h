@@ -23,6 +23,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Modified by A. Seznec (andre.seznec@inria.fr) to include TAGE-SC-L predictor and the ITTAGE indirect branch predictor
 
 #include "ittage.h"
+#include "predictor_policy.h"
 
 class ras_t {
 private:
@@ -64,6 +65,7 @@ private:
     // Return address stack for predicting return targets.
     //ras_t ras;
     //
+    const CoreHistoryPolicy history_policy_ = CORE_HISTORY_POLICY;
     unsigned mispred_correction_seed = 0;
 
     //// Measurements.
@@ -99,6 +101,7 @@ private:
     std::vector<uint64_t> meas_cycles_on_wrong_path_per_epoch;
 
 public:
+    CoreHistoryPolicy history_policy() const { return history_policy_; }
     bp_t();
     ~bp_t();
 

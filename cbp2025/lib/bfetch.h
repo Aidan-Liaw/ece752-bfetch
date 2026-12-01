@@ -17,6 +17,7 @@
 #include <vector>
 #include "sim_common_structs.h"
 #include "core_lookahead.h"
+#include "predictor_policy.h"
 
 // A branch in the dynamic stream. The simulator keeps the branch being simulated and the
 // branches after it, read ahead from the trace, so the oracle can follow the true path and
@@ -48,9 +49,12 @@ class TournamentPredictor
     std::array<uint8_t, 1 << GHIST_BITS> choice;   // >= 2 selects the global prediction
 
     static uint8_t sat(uint8_t c, bool up, uint8_t max) { return up ? (c < max ? c + 1 : c) : (c > 0 ? c - 1 : c); }
+public:
+    using LocalHistory = decltype(lht);
+    const LocalHistory &local_histories() const { return lht; }
+    static uint16_t next_local(uint16_t h, bool taken) { return ((h << 1) | taken) & LMASK; }
     static size_t lht_index(uint64_t pc) { return (pc >> 2) & ((1u << LHT_BITS) - 1); }
 
-public:
     TournamentPredictor() { local_pht.fill(3); global_pht.fill(1); choice.fill(2); }
 
     uint16_t local_history(uint64_t pc) const { return lht[lht_index(pc)]; }
@@ -81,7 +85,7 @@ public:
             which = sat(which, sample.global == taken, 3);
         lc = sat(lc, taken, 7);
         gc = sat(gc, taken, 3);
-        lh = ((lh << 1) | taken) & LMASK;
+        lh = next_local(lh, taken);
     }
 };
 
@@ -156,6 +160,8 @@ public:
         int filter_init = 2;          // each of the three counters
         int filter_threshold = FILTER_THRESHOLD;   // a load is allowed while its three counters sum to at least this
         uint64_t probe_period = 0;         // 0 as in the paper; N lets one blocked candidate in N through
+        BFetchTrainingPolicy training_policy = BFetchTrainingPolicy::Retirement;
+        WalkRegisterInputs registers;
         int shadow = 0;               // oracle mode only: also score the core predictor along the true path,
                                       // 1 with register values from the lookahead start, 2 with true values
     };
@@ -180,6 +186,10 @@ public:
             throw std::invalid_argument("invalid B-Fetch configuration");
         if (c.shadow && !core_lookahead->supports_isolated_observation())
             throw std::invalid_argument("shadow scoring requires an observer-isolated predictor adapter");
+        if (walk && (mode == LookaheadPredictor::Core || shadow)) core->end();
+        *this = BFetch{};
+        training = c.training_policy;
+        registers = c.registers;
         mode = c.predictor;
         conf_threshold = c.conf_threshold;
         depth_limit = c.max_depth;
@@ -196,6 +206,8 @@ public:
         mht.assign(c.mht_entries, MHTEntry{});
         core = core_lookahead;
     }
+
+    BFetchTrainingPolicy training_policy() const { return training; }
 
     // ---------------------------------------------------------------- core pipeline hooks
 
@@ -276,7 +288,18 @@ public:
         predictions.push_back(sample);
     }
 
-    // Publish outcomes only for the resolved in-order prefix.
+    void train_branch(uint64_t pc, uint64_t target, bool taken, InstClass cls, bool vote)
+    {
+        BranchRecord r;
+        r.pc = pc;
+        r.next_pc = target;
+        r.taken = taken;
+        r.cond = is_cond_br(cls);
+        r.indirect = is_uncond_ind_br(cls);
+        on_branch_resolve(r, vote == taken);
+    }
+
+    // The configured in-order publication point consumes each fetch sample once.
     void on_branch_resolve(const BranchRecord &b, bool core_correct)
     {
         if (predictions.empty() || predictions.front().pc != b.pc)
@@ -503,6 +526,8 @@ private:
     int filter_threshold = FILTER_THRESHOLD;
     uint64_t probe_period = 0;
     CoreLookahead *core = nullptr;
+    BFetchTrainingPolicy training = BFetchTrainingPolicy::Retirement;
+    WalkRegisterInputs registers;
 
     struct BranchSample {
         uint64_t pc;
@@ -540,11 +565,18 @@ private:
         bool cond, indirect;
         bool on_path = true;
         double confidence = 1.0;
-        int depth = 0, onpath_depth = 0, n_local = 0;
-        std::array<std::pair<uint64_t, uint16_t>, MAX_DEPTH_LIMIT> local{};
+        int depth = 0, onpath_depth = 0;
+        std::optional<TournamentPredictor::LocalHistory> local;
+        uint64_t id = 0;
         std::array<uint64_t, MAX_DEPTH_LIMIT> keys{};
     };
-    struct BlockLookup { uint64_t cycle, key; int visits; TruthView truth; bool unknown; };
+    struct BlockLookup {
+        uint64_t cycle, key;
+        int visits;
+        TruthView truth;
+        bool unknown;
+        uint64_t walk_id, block_pc, depth;
+    };
     struct Candidate { uint64_t cycle, block, pc; TruthView truth; bool unknown; };
     std::optional<Walk> walk;
     std::deque<BlockLookup> lookups;
@@ -724,7 +756,7 @@ private:
     // Register Lookup and Prefetch Calculate stages for one predicted block (equation 3).
     void lookup(const BlockLookup &request)
     {
-        const auto &[lookup_cycle, key, loop_cnt, truth, unknown] = request;
+        const auto &[lookup_cycle, key, loop_cnt, truth, unknown, walk_id, block_pc, depth] = request;
         auto latch = [&](uint64_t block, uint64_t pc) {
             candidates.push_back({lookup_cycle + 1, block, pc, truth, unknown});
         };
@@ -733,7 +765,10 @@ private:
         for (const auto &r : m.regs) {
             if (!r.valid) continue;
             uint64_t base;
-            if (!read_arf(r.reg, lookup_cycle, base)) { ++stat_arf_unavailable; continue; }
+            const auto projection = registers.bfetch && r.reg != ZERO_REG
+                ? registers.bfetch->lookup({walk_id, block_pc, depth, lookup_cycle, r.reg}) : std::nullopt;
+            if (projection) base = projection->value;
+            else if (!read_arf(r.reg, lookup_cycle, base)) { ++stat_arf_unavailable; continue; }
             const uint64_t addr = base + r.offset + static_cast<uint64_t>(loop_cnt) * r.loop_delta;
             const uint64_t block = addr & ~63ull;
             if (truth) {   // compare with the real address of the same load in that block instance
@@ -759,6 +794,8 @@ private:
         if (mode == LookaheadPredictor::Core || shadow) core->begin();
         const auto &first = truth->front();
         walk.emplace(Walk{std::move(truth), cycle, ghist, first.pc, first.cond, first.indirect});
+        walk->id = stat_lookaheads;
+        if (mode == LookaheadPredictor::Tournament) walk->local = tournament.local_histories();
         advance_walk(cycle);
     }
 
@@ -767,6 +804,7 @@ private:
         ++stat_stop[reason];
         stat_depth_sum += walk->depth;
         stat_onpath_depth_sum += walk->onpath_depth;
+        if (mode == LookaheadPredictor::Core || shadow) core->end();
         walk.reset();
         engine_free_cycle = cycle + 1;
     }
@@ -780,8 +818,10 @@ private:
             if (truth && truth->pc != w.pc) { w.on_path = false; truth = nullptr; }   // the BrTC led off the true path
             if (mode == LookaheadPredictor::Oracle && !truth) { finish_walk(StopOffPath, cycle); return; }
             if (shadow_fresh && w.depth > 0)   // writes of the block the lookahead just crossed
-                for (const auto &write : recs[w.depth - 1].writes) core->set_reg(write.first, write.second);
+                for (const auto &write : recs[w.depth - 1].writes) core->set_observer_reg(write.first, write.second);
 
+            if (mode == LookaheadPredictor::Core || shadow)
+                core->register_inputs(registers.rbias, w.id, w.pc, w.depth, cycle);
             bool dir = true;
             double p = 1.0;
             if (w.cond) {
@@ -792,11 +832,9 @@ private:
                         stat_shadow_correct_d[w.depth] += (core->predict(w.pc) == truth->taken);
                     }
                 } else if (mode == LookaheadPredictor::Tournament) {
-                    uint16_t lh = tournament.local_history(w.pc);
-                    for (int i = w.n_local - 1; i >= 0; i--)
-                        if (w.local[i].first == w.pc) { lh = w.local[i].second; break; }
+                    auto &lh = w.local.value()[TournamentPredictor::lht_index(w.pc)];
                     dir = tournament.predict(w.ghist, lh);
-                    w.local[w.n_local++] = {w.pc, static_cast<uint16_t>((lh << 1) | dir)};
+                    lh = TournamentPredictor::next_local(lh, dir);
                 } else {
                     dir = core->predict(w.pc);
                 }
@@ -829,7 +867,8 @@ private:
             w.keys[w.depth - 1] = key;
             TruthView loads;
             if (truth) loads = TruthView(w.truth, &truth->loads);
-            lookups.push_back({cycle + 1, key, loop_cnt, std::move(loads), unknown});
+            lookups.push_back({cycle + 1, key, loop_cnt, std::move(loads), unknown,
+                               w.id, w.pc, static_cast<uint64_t>(w.depth - 1)});
 
             const BrTCEntry *e = brtc_lookup(key);
             if (!e) { finish_walk(StopBrTCMiss, cycle); return; }
