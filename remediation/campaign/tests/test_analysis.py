@@ -26,7 +26,7 @@ def synthetic_plan():
     build = {"source_revision": "0" * 40, "source_tree": "1" * 40, "sha256": "2" * 64,
              "clean": True, "bytes": 1, "recipe": ["test-fixture"], "toolchain": {"test": "x"},
              "dependencies": {"test": "x"}, "target": "test", "linkage": "static-elf",
-             "capabilities": ["oracle"], "gate_evidence": {}}
+             "core_family": "tage-sc-l", "capabilities": ["oracle"], "gate_evidence": {}}
     plan = manifest.make_plan("training105", traces, protocol.configurations("primary", ["oracle"]),
                               build, "architecture", executable=False)
     metrics = {}
@@ -90,11 +90,16 @@ class PairedAnalysis(unittest.TestCase):
         self.assertEqual(set(roster), cohort.population_names("selected16") | cohort.population_names("complement89"))
         self.assertFalse(cohort.population_names("selected16") & cohort.population_names("complement89"))
         plan, _ = synthetic_plan()
-        build = dict(plan["matrix"]["build"], capabilities=sorted(protocol.PREDICTORS))
-        for block in protocol.BLOCKS:
-            rows = protocol.configurations(block, protocol.PREDICTORS)
-            effective = [manifest.effective_config(r, plan["runs"][0]["trace"], build) for r in rows]
-            self.assertEqual(len(rows), len({manifest.digest(e) for e in effective}))
+        for family in ("tage-sc-l", "runlts"):
+            caps = sorted(("oracle", "tournament", family))
+            build = dict(plan["matrix"]["build"], core_family=family, capabilities=caps)
+            for block in protocol.BLOCKS:
+                if block != "primary" and family != "tage-sc-l":
+                    continue
+                rows = protocol.configurations(block, caps if block == "primary" else [family])
+                effective = [manifest.effective_config(r, plan["runs"][0]["trace"], build) for r in rows]
+                self.assertEqual(len(rows), len({manifest.digest(e) for e in effective}))
+                self.assertEqual({e["compiled_core_family"] for e in effective}, {family})
 
     def test_replay_rederive_reject_tampering(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -106,7 +111,10 @@ class PairedAnalysis(unittest.TestCase):
                             "--assets", str(assets), "--workers", "2", "--timeout", "90"],
                            check=True, capture_output=True)
             first = analysis.derive(plan, results, assets, root / "a")
-            second = analysis.derive(plan, results, assets, root / "b")
+            with self.assertRaisesRegex(ValueError, "registered campaign ID"):
+                analysis.derive(plan, results, assets, root / "wrong", "0" * 64)
+            self.assertFalse((root / "wrong").exists())
+            second = analysis.derive(plan, results, assets, root / "b", first["campaign_id"])
             self.assertEqual(first, second)
             for name in [*first["files"], "provenance.json"]:
                 self.assertEqual((root / "a" / name).read_bytes(), (root / "b" / name).read_bytes())

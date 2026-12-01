@@ -215,7 +215,7 @@ def figures(directory, pairs, settings, population):
             "base_font_sha256": digest(font.read_bytes())}
 
 
-def derive(plan_path, results, assets, destination):
+def derive(plan_path, results, assets, destination, expect_id=None):
     from manifest import load_plan
     from runner import coverage
 
@@ -225,6 +225,10 @@ def derive(plan_path, results, assets, destination):
     if destination.exists():
         raise ValueError(f"derived destination already exists: {destination}")
     plan = load_plan(plan_path)
+    if expect_id is None and plan["matrix"]["purpose"] == "architecture":
+        raise ValueError("architectural analysis requires the independently registered --expect-id")
+    if expect_id is not None and plan["campaign_id"] != expect_id:
+        raise ValueError("plan differs from the registered campaign ID")
     validated = {}
     state = coverage(plan, results, assets, evidence=validated)
     if not state["complete"]:
@@ -256,5 +260,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("plan", "assets", "results", "out"):
         parser.add_argument(f"--{name}", required=True, type=Path)
+    parser.add_argument("--expect-id", help="preregistered campaign SHA-256 (required for architecture)")
     args = parser.parse_args()
-    print(canonical(derive(args.plan, args.results, args.assets, args.out)))
+    print(canonical(derive(args.plan, args.results, args.assets, args.out, args.expect_id)))

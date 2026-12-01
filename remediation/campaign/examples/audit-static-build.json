@@ -6,6 +6,7 @@
     "tournament"
   ],
   "clean": true,
+  "core_family": "tage-sc-l",
   "dependencies": {
     "/usr/lib/gcc/x86_64-linux-gnu/14/crtbeginT.o": "d4c928492dd7f652f72fa706bd59b0e77eb3d842863d2287a9059e37b4bf5ba2",
     "/usr/lib/gcc/x86_64-linux-gnu/14/crtend.o": "8981687575c10a2e2146947bce387769cbd118f5b8c5dda489f514dc7d2ed4c7",

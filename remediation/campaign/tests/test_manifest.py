@@ -124,14 +124,29 @@ class ManifestTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 m.validate_run(run)
         # Spoofed approvals and a resealed architectural plan cannot open the shipped registry.
-        forged = dict(self.build, clean=True, linkage="static-elf",
-                      gate_evidence={x: "0" * 64 for x in ("oracle", "simulator", "report")})
+        forged = dict(self.build, clean=True, linkage="static-elf", core_family="tage-sc-l",
+                      gate_evidence={x: "0" * 64 for x in ("oracle", "simulator", "report", "core:tage-sc-l")})
         plan = m.make_plan("samples", self.traces, self.configs, forged, "architecture", executable=False)
         m.validate_plan(plan, executable=False)
         with self.assertRaisesRegex(ValueError, "unreviewed build"):
             m.validate_plan(plan)
         with self.assertRaisesRegex(ValueError, "unreviewed build"):
             m.validate_run(plan["runs"][0])
+
+    def test_compiled_core_gate_even_when_perfect(self):
+        build = dict(self.build, clean=True, linkage="static-elf", core_family="runlts",
+                     capabilities=["oracle"], gate_evidence={k: "1" * 64 for k in ("oracle", "simulator", "report")})
+        plan = m.make_plan("samples", self.traces, self.configs, build, "architecture", executable=False)
+        e = plan["runs"][0]["effective"]
+        self.assertEqual(("perfect", "runlts"), (e["core_branch_predictor"], e["compiled_core_family"]))
+        with self.assertRaisesRegex(ValueError, "missing source/build/predictor gate"):
+            m.validate_plan(plan)
+        with self.assertRaisesRegex(ValueError, "inconsistent linked predictor"):
+            m.validate_build(dict(build, capabilities=["oracle", "tage-sc-l"]), "architecture", executable=False)
+        with self.assertRaisesRegex(ValueError, "unsupported core predictor"):
+            m.effective_config(dict(self.configs[0], core_branch_predictor="tage-sc-l"), self.traces[0], build)
+        real_core = m.effective_config(dict(self.configs[0], core_branch_predictor="runlts"), self.traces[0], build)
+        self.assertEqual("runlts", real_core["core_branch_predictor"])
 
     def test_run_identity_commits_to_all_typed_inputs(self):
         run = self.plan["runs"][0]
@@ -154,7 +169,7 @@ class ManifestTests(unittest.TestCase):
         rows = [{"name": name, "bytes": ref["bytes"], "instructions": ref["instructions"],
                  "sha256": m.digest(name)} for name, ref in refs.items()]
         fixture = {"schema": "bfetch-campus-inventory-v1", "traces": rows}
-        build = dict(self.build, clean=True, linkage="static-elf")
+        build = dict(self.build, clean=True, linkage="static-elf", core_family="tage-sc-l")
         for name, n in (("training105", 105), ("selected16", 16), ("complement89", 89)):
             subset = [r for r in rows if r["name"] in m.inventory(name)]
             m.check_inventory(fixture, name, subset)

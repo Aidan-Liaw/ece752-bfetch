@@ -23,7 +23,7 @@ The selected-16 view replicates the identities with dedicated historical period-
 
 The default primary core has 1024 window entries, fetch width 16, eight LDST and sixteen ALU lanes. B-Fetch uses BRTC 4096, MHT 2048 and lookahead width four. Freeze all effective cache geometry, latencies, branch, memory-service, predictor, filter and execution controls in each run manifest. Use stride-only and no-prefetch controls for each shared machine setting and corrected binary. B-Fetch cells use stride off. Within each available lookahead predictor, compare period 64, phase zero to period zero on the same executable. Provide practical contrasts against stride and no prefetch for each enabled and disabled B-Fetch condition. An oracle result cannot establish the benefit of a realizable predictor.
 
-Plan all four lookahead families individually. TAGE-SC-L is the prespecified primary realistic lookahead comparison. Report oracle, tournament and RUNLTS as separately labeled comparisons. Record unavailable predictors, skipped blocks, reasons and unresolved validation evidence before examining outcomes. The primary TAGE estimand remains unavailable if TAGE is blocked. RUNLTS requires the team's modified source and a verified initialized build. TAGE requires state/RNG isolation under shadow controls. Tournament and oracle still require the shared timing, configuration and measurement gates. Different predictor executables require separate, locally matched controls and comparisons. Do not pool predictor rows into a single effect.
+Plan all four lookahead families individually. TAGE-SC-L is the prespecified primary realistic lookahead comparison. Report oracle, tournament and RUNLTS as separately labeled comparisons. The effective `compiled_core_family` names the linked predictor even in perfect timing mode. The checkpoint still calls the core predictor, updates its history and records its mispredictions under that mode. Require validation of the linked core independently of which lookahead families qualify. For oracle and tournament use the prespecified TAGE-SC-L core build. The RUNLTS lookahead uses a separately linked RUNLTS core and same-build controls. Record unavailable predictors, skipped blocks, reasons and unresolved validation evidence before examining outcomes. The primary TAGE estimand remains unavailable if TAGE is blocked. RUNLTS requires the team's modified source and a verified initialized build. TAGE requires state/RNG isolation under shadow controls. Tournament and oracle still require the shared timing, configuration and measurement gates. Different predictor executables require separate, locally matched controls and comparisons. Do not pool predictor rows into a single effect.
 
 Use the deterministic reset and seed policy from the manifest (requested seed 0 by default). Re-execute controls on the same build to detect state leakage or nondeterminism, including variation in complete reports. A repeat discrepancy suspends the affected cell. For a stochastic successor, predeclare seed generation, seed counts and nesting within trace in a new protocol and schema before collecting evaluation data.
 
@@ -53,19 +53,19 @@ python3 "$c/protocol.py" window --predictors tage-sc-l > "$d/window.json"
 python3 "$c/protocol.py" sampler --predictors tage-sc-l > "$d/sampler.json"
 ```
 
-Primary uses all available predictors. Secondary blocks run on TAGE-SC-L as predeclared. A RUNLTS primary comparison can use a separate corrected RUNLTS build and its own none/stride controls. A gated family that shares a build can share identical control run IDs. One primary config list on one build with k lookahead families contains 2 + 2k conditions per trace. The analysis requires matched denominators independently for every trace. No execution order or availability of a scheduler slot enters the estimand.
+Primary uses all available predictors. Secondary blocks run on TAGE-SC-L as predeclared. The RUNLTS primary comparison requires a separate corrected RUNLTS build and its own none/stride controls. A gated family that shares a build can share identical control run IDs. One primary config list on one build with k lookahead families contains 2 + 2k conditions per trace. The analysis requires matched denominators independently for every trace. No execution order or availability of a scheduler slot enters the estimand.
 
 ## Derive tables and figures
 
-After retrieval, set PLAN to the frozen plan, ASSETS to its content-addressed assets and RESULTS to its collected result root. Each output directory must be new. The controlled demonstration uses the same command. Its purpose field identifies transport measurements with synthetic counters.
+After retrieval, set PLAN to the frozen plan, ASSETS to its content-addressed assets, RESULTS to its collected result root and REGISTERED_ID to the independent preregistration copy of the campaign ID. Each architectural analysis checks that registration directly before opening the run evidence. Each output directory must be new. The controlled demonstration uses the same command. Its purpose field identifies transport measurements with synthetic counters.
 
 ```bash
 set -eu
 c=remediation/campaign
 out=$(mktemp -d)
 export MPLCONFIGDIR="$out/mpl-cache" XDG_CACHE_HOME="$out/cache"
-python3 "$c/analysis.py" --plan "$PLAN" --assets "$ASSETS" --results "$RESULTS" --out "$out/first"
-python3 "$c/analysis.py" --plan "$PLAN" --assets "$ASSETS" --results "$RESULTS" --out "$out/second"
+python3 "$c/analysis.py" --plan "$PLAN" --assets "$ASSETS" --results "$RESULTS" --out "$out/first" --expect-id "$REGISTERED_ID"
+python3 "$c/analysis.py" --plan "$PLAN" --assets "$ASSETS" --results "$RESULTS" --out "$out/second" --expect-id "$REGISTERED_ID"
 diff -qr "$out/first" "$out/second"
 ```
 

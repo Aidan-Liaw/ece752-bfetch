@@ -77,7 +77,7 @@ def build_revision(repo, revision, predictor, assets, out, tool_path):
         receipt = {"source_revision": revision, "source_tree": tree, "clean": True, "sha256": sha,
                    "bytes": size, "recipe": recipe, "toolchain": toolchain, "dependencies": deps,
                    "target": "linux-x86_64", "linkage": "static-elf",
-                   "capabilities": sorted(["oracle", "tournament", predictor]), "gate_evidence": {}}
+                   "core_family": predictor, "capabilities": sorted(["oracle", "tournament", predictor]), "gate_evidence": {}}
         validate_build(receipt, "architecture", executable=False)
         publish_json(out, receipt)
 

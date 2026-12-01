@@ -152,7 +152,7 @@ def validate_trace(trace):
 
 def validate_build(build, purpose, executable):
     keys(build, ["source_revision", "source_tree", "clean", "sha256", "bytes", "recipe", "toolchain",
-                 "dependencies", "target", "linkage", "capabilities", "gate_evidence"], "build")
+                 "dependencies", "target", "linkage", "capabilities", "core_family", "gate_evidence"], "build")
     hexdigest(build["source_revision"], 40, "Git revision")
     hexdigest(build["source_tree"], 40, "Git tree")
     hexdigest(build["sha256"], 64, "executable digest")
@@ -173,10 +173,15 @@ def validate_build(build, purpose, executable):
     for value in build["gate_evidence"].values():
         hexdigest(value, 64, "review artifact digest")
     require(purpose in ("transport", "architecture"), "invalid purpose")
+    if purpose == "transport":
+        require(build["core_family"] == "transport-fixture", "transport requires the controlled-worker family")
     if purpose == "architecture":
+        family = build["core_family"]
+        require(family in ("tage-sc-l", "runlts"), "unrecognized compiled core family")
+        require(set(capabilities) <= {family, "tournament", "oracle"}, "inconsistent linked predictor capabilities")
         require(build["clean"] and build["linkage"] == "static-elf", "architecture requires clean static build")
         if executable:
-            required_gates = {"simulator", "report", *build["capabilities"]}
+            required_gates = {"simulator", "report", "core:" + family, *build["capabilities"]}
             require(required_gates <= build["gate_evidence"].keys(), "missing source/build/predictor gate evidence")
             require(digest(build) in APPROVED_BUILDS, "architectural execution blocked: unreviewed build")
 
@@ -218,7 +223,8 @@ def effective_config(request, trace, build):
     else:
         require(eff["predictor"] == "none" and eff["retry_period"] == 0, "inconsistent control")
     core = eff["core_branch_predictor"]
-    require(core == "perfect" or (core in ("tage-sc-l", "runlts") and core in build["capabilities"]),
+    eff["compiled_core_family"] = build["core_family"]
+    require(core == "perfect" or (core in ("tage-sc-l", "runlts") and core == build["core_family"]),
             "unsupported core predictor")
     uint(eff["retry_period"], "retry period")
     uint(eff["retry_phase"], "retry phase", high=max(0, eff["retry_period"] - 1))
@@ -313,16 +319,20 @@ def git(repo, *args):
 
 
 def demo_build(assets, fixture=None):
-    fixture = fixture or HERE / "fixtures/simulator.py"
+    source = HERE / "fixtures/simulator.py"
+    fixture = Path(fixture) if fixture is not None else source
     sha, size = stage(fixture, assets)
+    stock_fixture = fixture.resolve() == source.resolve()
+    recipe = (["copy", "remediation/campaign/fixtures/simulator.py"] if stock_fixture
+              else ["copy-controlled-test-script", sha])
     revision = git(REPO, "rev-parse", "HEAD")
     return {"source_revision": revision, "source_tree": git(REPO, "rev-parse", revision + "^{tree}"),
-            "clean": not bool(git(REPO, "status", "--porcelain", "--untracked-files=all")),
-            "sha256": sha, "bytes": size, "recipe": ["copy", "remediation/campaign/fixtures/simulator.py"],
+            "clean": stock_fixture and not bool(git(REPO, "status", "--porcelain", "--untracked-files=all")),
+            "sha256": sha, "bytes": size, "recipe": recipe,
             "toolchain": {"language": "Python 3", "planner": platform.python_version()},
             "dependencies": {"runtime": "python3 with stdlib and zlib"},
             "target": "portable-python3", "linkage": "interpreted",
-            "capabilities": ["oracle"], "gate_evidence": {}}
+            "capabilities": ["oracle"], "core_family": "transport-fixture", "gate_evidence": {}}
 
 
 def collect_traces(root, population, assets):
