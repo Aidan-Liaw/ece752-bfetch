@@ -71,21 +71,29 @@ def available_kib():
 
 def tree_rss_kib(pid):
     """Read current RSS for each observed process descended from a multi-threaded driver."""
-    pending = [pid]
-    seen = set()
-    rss = 0
-    while pending:
-        pid = pending.pop()
-        if pid in seen:
+    # /proc/PID/task/TID/children requires CONFIG_PROC_CHILDREN and is absent
+    # on some CAE/cloud kernels. Snapshot Linux PPIDs, including thread children.
+    children = {}
+    rss = {}
+    for process in Path("/proc").iterdir():
+        if not process.name.isdecimal():
             continue
-        seen.add(pid)
-        process = Path(f"/proc/{pid}")
-        status = read(process / "status") or ""
-        rss += sum(int(line.split()[1]) for line in status.splitlines() if line.startswith("VmRSS:"))
-        # Linux associates children with the specific worker thread that launched them.
-        for path in (process / "task").glob("*/children"):
-            pending.extend(map(int, (read(path) or "").split()))
-    return rss
+        try:
+            fields = (process / "stat").read_bytes().rsplit(b") ", 1)[1].split()
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+        process_id = int(process.name)
+        # Linux proc_pid_stat(5): after comm (field 2), PPID is field 4 and
+        # resident pages is field 24. comm itself may contain ')' or spaces.
+        children.setdefault(int(fields[1]), []).append(process_id)
+        rss[process_id] = int(fields[21])
+    pending, seen = [pid], set()
+    while pending:
+        child = pending.pop()
+        if child not in seen:
+            seen.add(child)
+            pending.extend(children.get(child, []))
+    return sum(rss.get(child, 0) for child in seen) * os.sysconf("SC_PAGE_SIZE") // 1024
 
 
 def scratch_bytes(path):

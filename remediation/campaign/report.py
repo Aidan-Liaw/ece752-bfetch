@@ -94,6 +94,9 @@ def validate_metrics(m, effective, window):
         check(window["start_cycle"] == m["retry_queue_at_start"] == m["retry_unresolved_at_start"] == 0,
               "nonempty reset boundary")
         check(m["retry_phase_at_start"] == effective["retry_phase"], "initial retry phase mismatch")
+        # No pre-window in-flight misses; fixed L1/L2 lines fit within one LLC line.
+        check(m["retry_memory_requests"] <= m["retry_issued"] - m["retry_redundant"],
+              "more probe memory transfers than nonredundant issues since reset")
     if effective["prefetch"] != "bfetch":
         check(m["bfetch_issued"] == m["blocked_candidates"] == 0, "unexpected B-Fetch activity")
     if effective["prefetch"] == "none":

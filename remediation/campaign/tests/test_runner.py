@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
@@ -76,6 +77,21 @@ time.sleep(.3)
         summary = runner.coverage(plan, self.results, self.assets)
         self.assertFalse(summary["complete"])
         self.assertEqual(summary["unexpected"], ["runs/foreign"])
+
+    def test_validation_pass_verifies_each_asset_once_and_detects_changes(self):
+        _, plan = self.matrix(periods=(0, 64))
+        for run in plan["runs"]:
+            self.assertEqual(runner.run_one(run, self.assets, self.results, 30)[0], "valid")
+        for _ in range(2):
+            with patch.object(runner, "sha256_file", wraps=manifest.sha256_file) as hash_file:
+                evidence = {}
+                self.assertTrue(runner.coverage(plan, self.results, self.assets, evidence=evidence)["complete"])
+                self.assertEqual(set(evidence), {r["run_id"] for r in plan["runs"]})
+                self.assertEqual(sum(call.args[0].parent == self.assets for call in hash_file.call_args_list), 2)
+        with self.assertRaisesRegex(ValueError, "asset changed"):
+            with runner.validation_pass():
+                self.assertEqual(runner.inspect_run(plan["runs"][0], self.results, self.assets)[0], "valid")
+                (self.assets / plan["runs"][0]["build"]["sha256"]).chmod(0o600)
 
     def test_nonzero_zero_completed_and_orphan_temp(self):
         switch = self.root / "inject"
@@ -188,6 +204,12 @@ if not flag.exists():
             self.assertEqual(runner.run_one(run, self.assets, self.root / name, 30)[0], "valid")
         for _ in range(2):
             self.assertEqual(runner.import_one(run, self.root / "incoming-A", self.results, self.assets)[0], "valid")
+        receipt, _ = runner.accepted(run, self.results, self.assets)
+        src = self.results / "runs" / run["run_id"] / "attempts" / receipt["attempt_id"] / "imported-receipt.json"
+        old = src.read_bytes()
+        src.write_bytes(old + b"!")
+        self.assertEqual(runner.inspect_run(run, self.results, self.assets)[0], "invalid")
+        src.write_bytes(old)
         self.assertEqual(runner.import_one(run, self.root / "incoming-B", self.results, self.assets)[0], "invalid")
         self.assertFalse(runner.coverage(plan, self.results, self.assets)["complete"])
         self.assertEqual(runner.run_one(run, self.assets, self.results, 30)[0], "invalid")

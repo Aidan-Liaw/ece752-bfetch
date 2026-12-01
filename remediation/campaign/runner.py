@@ -215,13 +215,23 @@ def _read_result(run, results, assets):
     if _digest(canonical(receipt)) != current["receipt_sha256"]:
         raise ValueError("receipt digest mismatch")
     if (set(receipt) != {"schema", "attempt_id", "run_id", "argv", "env", "exit_code",
-                         "build_sha256", "trace_sha256", "stdout_sha256", "stderr_sha256", "state", "detail", "host"}
+                         "build_sha256", "trace_sha256", "stdout_sha256", "stderr_sha256", "state", "detail", "host", "import"}
             or receipt["schema"] != "bfetch-receipt-v1" or receipt["run_id"] != run["run_id"]
             or receipt["attempt_id"] != attempt.name or receipt["argv"] != run["argv"]
             or receipt["env"] != EXEC_ENV or not isinstance(receipt["detail"], str)
             or type(receipt["host"]) is not dict or set(receipt["host"]) != HOST_FIELDS
             or not all(type(v) is str for v in receipt["host"].values())):
         raise ValueError("invalid execution receipt")
+    if receipt["import"] is not None:
+        info = receipt["import"]
+        if not isinstance(info, dict) or set(info) != {"origin", "receipt_sha256"}:
+            raise ValueError("invalid import evidence")
+        _check_origin(info["origin"])
+        original = _metadata(attempt / "imported-receipt.json")
+        if (not isinstance(original.get("attempt_id"), str) or not ATTEMPT_ID.fullmatch(original["attempt_id"])
+                or original.get("import") is not None or _digest(canonical(original)) != info["receipt_sha256"]
+                or canonical(dict(original, attempt_id=attempt.name, **{"import": info})) != canonical(receipt)):
+            raise ValueError("source execution receipt mismatch")
     raw = _bounded(attempt / "stdout", MAX_REPORT_BYTES)
     if (_digest(raw) != receipt["stdout_sha256"]
             or sha256_file(_file(attempt / "stderr")) != receipt["stderr_sha256"]):
@@ -357,7 +367,7 @@ def _perform(run, assets, attempt, timeout, stop):
             stream.flush()
             os.fsync(stream.fileno())
     return {"schema": "bfetch-receipt-v1", "attempt_id": attempt.name, "run_id": run["run_id"],
-            "argv": run["argv"], "env": EXEC_ENV, "host": _host(), "state": status, "detail": detail, "exit_code": code,
+            "argv": run["argv"], "env": EXEC_ENV, "host": _host(), "import": None, "state": status, "detail": detail, "exit_code": code,
             "build_sha256": build_hash, "trace_sha256": trace_hash,
             "stdout_sha256": sha256_file(attempt / "stdout"), "stderr_sha256": sha256_file(attempt / "stderr")}
 
@@ -394,10 +404,20 @@ def run_one(run, assets, results, timeout, stop=None):
         return "invalid", str(exc)
 
 
-def import_one(run, incoming_results, results, assets):
+def _check_origin(origin):
+    if (type(origin) is not dict or not origin.get("mode")
+            or not all(type(k) is str and type(v) is str for k, v in origin.items())):
+        raise ValueError("invalid import origin")
+
+
+def import_one(run, incoming_results, results, assets, *, origin=None):
     """Verify transfer into a new private attempt before atomic destination publication."""
     try:
         receipt, _ = accepted(run, incoming_results, assets)
+        if receipt["import"] is not None:
+            raise ValueError("expected direct worker return; received a previously imported copy")
+        origin = {"mode": "direct-import"} if origin is None else origin
+        _check_origin(origin)
         with _lock(run, results) as base:
             if os.path.lexists(base / "conflict.json"):
                 return "invalid", "previous output conflict"
@@ -423,7 +443,8 @@ def import_one(run, incoming_results, results, assets):
                 if sha256_file(dst / name) != receipt[name + "_sha256"]:
                     raise ValueError("transferred stream differs from validated digest")
             _publish(dst / "imported-receipt.json", canonical(receipt))
-            receipt = dict(receipt, attempt_id=dst.name)
+            receipt = {**receipt, "attempt_id": dst.name,
+                       "import": {"origin": origin, "receipt_sha256": _digest(canonical(receipt))}}
             payload = canonical(receipt)
             _publish(dst / "receipt.json", payload)
             _publish(base / "current.json", _current(run, dst.name, _digest(payload)))

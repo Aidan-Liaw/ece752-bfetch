@@ -143,7 +143,7 @@ class CondorTransport(unittest.TestCase):
             return condor.terminal_exit(self.stage, info["submission_id"], packet,
                                         self.stage / "returned-g000000-42-0", 42, 0, False, {})
 
-        self.assertEqual(status([ad]), 0)
+        self.assertEqual(status([ad]), (0, manifest.sha256_file(path)))
         for records in ([], [ad, ad], [dict(ad, JobStatus=5)], [dict(ad, ExitBySignal=True)],
                         [dict(ad, BfetchPacket="wrong")], [dict(ad, ClusterId=41)],
                         [dict(ad, BfetchSubmissionId="other")], [dict(ad, ExitCode=True)]):

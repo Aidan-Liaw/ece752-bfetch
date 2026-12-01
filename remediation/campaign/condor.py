@@ -2,6 +2,7 @@
 import argparse
 from collections import defaultdict
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -151,9 +152,15 @@ def prepare(plan_path, assets, stage, size, memory, disk, timeout, resume):
 
 
 def read_stage(stage):
-    info = json.loads((stage / "ready.json").read_bytes())
+    info = manifest.read_json(stage / "ready.json")
     if info["schema"] != "bfetch-stage-v1":
         raise ValueError("unknown stage schema")
+    runtime = stage / "runtime"
+    runtime_paths = {str(p.relative_to(stage)) for p in runtime.rglob("*") if not p.is_dir()}
+    if runtime_paths != {name for name in info["files"] if name.startswith("runtime/")}:
+        raise ValueError("runtime file inventory mismatch")
+    if any(p.is_symlink() for p in runtime.rglob("*")):
+        raise ValueError("unexpected link in transferred runtime")
     for path, expected in info["files"].items():
         if Path(path).is_absolute() or ".." in Path(path).parts:
             raise ValueError("unsafe stage inventory")
@@ -172,7 +179,7 @@ def read_stage(stage):
         path = stage / "packets" / packet
         if manifest.sha256_file(path) != packet[:-5]:
             raise ValueError("packet digest mismatch")
-        entry = json.loads(path.read_bytes())
+        entry = manifest.read_json(path)
         if (entry["schema"] != "bfetch-group-v1" or entry["group"] != group or
                 entry["submission_id"] != info["submission_id"] or entry["campaign_id"] != plan["campaign_id"]
                 or not entry["runs"]):
@@ -194,12 +201,13 @@ def read_stage(stage):
     return info, plan, rows
 
 
+@runner.validation_pass()
 def worker(packet, returned, timeout):
     # Condor transfers by basename. Both digest-bearing names and the plan's
     # independently recomputed run identities survive relocation to scratch.
     if not re.fullmatch(r"[0-9a-f]{64}\.json", packet) or manifest.sha256_file(packet) != packet[:-5]:
         raise ValueError("worker packet digest mismatch")
-    entry = json.loads(Path(packet).read_bytes())
+    entry = manifest.read_json(packet)
     if (entry["schema"] != "bfetch-group-v1" or not entry["runs"]
             or not re.fullmatch(r"returned-g[0-9]+-[0-9]+-[0-9]+", returned.name)
             or not returned.name.startswith("returned-" + entry["group"] + "-")):
@@ -283,11 +291,25 @@ def replay(stage):
     return good
 
 
+def evidence_json(path):
+    """Read once so the imported digest covers the exact scheduler record checked."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate job evidence key")
+        return result
+
+    if not path.is_file() or path.is_symlink():
+        raise ValueError(f"missing regular scheduler evidence file {path}")
+    raw = path.read_bytes()
+    return json.loads(raw, object_pairs_hook=unique), hashlib.sha256(raw).hexdigest()
+
+
 def terminal_exit(stage, submission_id, packet, bundle, cluster, proc, offline, history):
     """Corroborate wrapper termination independently of returned execute-side files."""
     replay = stage / "logs" / f"{cluster}.{proc}.replay.json"
     if offline:
-        witness = manifest.read_json(replay)
+        witness, digest = evidence_json(replay)
         code = witness.pop("exit_code")
         if witness != {"source": "offline-replay", "returned": bundle.name,
                        "submission_id": submission_id, "packet": packet}:
@@ -296,7 +318,7 @@ def terminal_exit(stage, submission_id, packet, bundle, cluster, proc, offline, 
         if replay.exists():
             raise ValueError("offline replay files in live collection")
         if cluster not in history:
-            rows = json.loads((stage / "logs" / f"{cluster}.history.json").read_bytes())
+            rows, digest = evidence_json(stage / "logs" / f"{cluster}.history.json")
             if not isinstance(rows, list) or not rows:
                 raise ValueError("expected nonempty condor_history JSON list")
             by_proc = {}
@@ -306,17 +328,19 @@ def terminal_exit(stage, submission_id, packet, bundle, cluster, proc, offline, 
                         or row["ClusterId"] != cluster or row["BfetchSubmissionId"] != submission_id):
                     raise ValueError("duplicate, unrelated or malformed scheduler history")
                 by_proc[pid] = row
-            history[cluster] = by_proc
-        ad = history[cluster][proc]
+            history[cluster] = by_proc, digest
+        by_proc, digest = history[cluster]
+        ad = by_proc[proc]
         if (ad["BfetchPacket"] != packet or ad["JobStatus"] != 4
                 or ad["ExitBySignal"] is not False):
             raise ValueError("live scheduler did not confirm normal terminal job for this packet")
         code = ad["ExitCode"]
     if type(code) is not int:
         raise ValueError("wrapper exit must be an integer")
-    return code
+    return code, digest
 
 
+@runner.validation_pass()
 def collect(plan_path, assets, stage, results, offline_replay=False):
     expected = manifest.load_plan(plan_path)
     info, plan, rows = read_stage(stage)
@@ -336,8 +360,8 @@ def collect(plan_path, assets, stage, results, offline_replay=False):
         ids = {r["run_id"] for r in runs}
         # No links are part of a legitimate runner result. Check before walking
         # any imported attempt files or interpreting group metadata.
-        if any(p.is_symlink() for p in bundle.rglob("*")):
-            errors.append(f"{bundle.name}: symlink in returned data")
+        if any(p.is_symlink() or not (p.is_file() or p.is_dir()) for p in bundle.rglob("*")):
+            errors.append(f"{bundle.name}: unexpected file type in returned data")
             continue
         found = {p.name for p in (bundle / "runs").glob("*")}
         if found - ids:
@@ -352,8 +376,8 @@ def collect(plan_path, assets, stage, results, offline_replay=False):
             errors.append(f"{bundle.name}: missing or inconsistent worker summary")
             continue
         try:
-            code = terminal_exit(stage, info["submission_id"], packet, bundle,
-                                 int(parts[2]), int(parts[3]), offline_replay, history)
+            code, evidence_digest = terminal_exit(stage, info["submission_id"], packet, bundle,
+                                                  int(parts[2]), int(parts[3]), offline_replay, history)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             errors.append(f"{bundle.name}: no verified terminal status: {exc}")
             continue
@@ -361,17 +385,21 @@ def collect(plan_path, assets, stage, results, offline_replay=False):
         if code != expected_code:
             errors.append(f"{bundle.name}: wrapper exit {code} inconsistent with member states")
             continue
+        origin = {"mode": "offline-replay" if offline_replay else "scheduler-return",
+                  "submission_id": info["submission_id"], "packet": packet, "group": parts[1],
+                  "return": bundle.name, "terminal_evidence_sha256": evidence_digest}
         delivered.add(parts[1])
         for run in runs:
             rid = run["run_id"]
             state = states[rid]
             if state == "valid":
-                state, _ = runner.import_one(run, bundle, results, assets)
+                state, _ = runner.import_one(run, bundle, results, assets, origin=origin)
             if state != "valid":
                 errors.append(f"{bundle.name}/{rid}: {state}")
     errors.extend(f"{group}: missing valid group return" for group in sorted(packets.keys() - delivered))
     coverage = runner.coverage(plan, results, assets)
-    print(json.dumps({"coverage": coverage, "return_errors": errors}, sort_keys=True))
+    print(json.dumps({"source": "offline-replay" if offline_replay else "scheduler-return",
+                      "coverage": coverage, "return_errors": errors}, sort_keys=True))
     return coverage["complete"] and not errors
 
 
