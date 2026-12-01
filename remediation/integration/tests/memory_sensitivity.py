@@ -20,6 +20,23 @@ def checksum(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def build_identity(source, revision):
+    listing = subprocess.check_output(["git", "ls-tree", "-r", "-z", revision, "cbp2025"], cwd=ROOT)
+    for entry in listing.rstrip(b"\0").split(b"\0"):
+        meta, name = entry.split(b"\t", 1)
+        mode, kind, oid = meta.decode().split()
+        path = source / Path(name.decode()).relative_to("cbp2025")
+        if mode not in ("100644", "100755") or kind != "blob":
+            raise ValueError(f"Unsupported source at {path}")
+        data = path.read_bytes()
+        actual = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+        if actual != oid:
+            raise ValueError(f"Source differs from {revision}: {path}")
+    keys = ("core", "library", "link")
+    paths = (".compile-options", "lib/.compile-options", ".link-options")
+    return {key: (source / path).read_text().strip() for key, path in zip(keys, paths)}
+
+
 def configurations():
     for kind in ("int", "fp"):
         for policy in POLICIES:
@@ -36,6 +53,7 @@ def configurations():
 def run(source, binary, output, commit):
     revision = subprocess.check_output(["git", "rev-parse", commit + "^{commit}"], cwd=ROOT, text=True).strip()
     source_tree = subprocess.check_output(["git", "rev-parse", revision + ":cbp2025"], cwd=ROOT, text=True).strip()
+    build_commands = build_identity(source, revision)
     with tempfile.TemporaryDirectory() as d:
         inputs = {}
         for kind in ("int", "fp"):
@@ -65,7 +83,7 @@ def run(source, binary, output, commit):
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             rows = list(pool.map(measure, configurations()))
-    record = dict(revision=revision, source_tree=source_tree, binary_sha256=checksum(binary.read_bytes()),
+    record = dict(revision=revision, effective_build_commands=build_commands, source_tree=source_tree, binary_sha256=checksum(binary.read_bytes()),
                   compiler=subprocess.check_output(["g++", "--version"], text=True).splitlines()[0],
                   inputs=inputs, runs=rows)
     code = json.dumps(record, indent=1).encode()
