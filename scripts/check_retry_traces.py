@@ -35,12 +35,25 @@ def cases(family):
             yield "int", "oracle", period, 20
 
 
+def sample_path(trace):
+    return f"cbp2025/sample_traces/{trace}/sample_{trace}_trace.gz"
+
+
+def invocation(binary, case):
+    trace, mode, period, bandwidth = case
+    knobs = KNOBS if period is None else f"{KNOBS},probe={period}"
+    command = [str(binary), "-b", "-N", "-B", mode, "-K", knobs]
+    if bandwidth:
+        command.extend(["-W", str(bandwidth)])
+    return [*command, sample_path(trace)]
+
+
 def collect(args):
     binary = args.binary.resolve()
     def capture(*cmd):
         return subprocess.check_output(cmd, cwd=ROOT, text=True).strip()
 
-    traces = {t: Path(f"cbp2025/sample_traces/{t}/sample_{t}_trace.gz") for t in COUNTS}
+    traces = {t: Path(sample_path(t)) for t in COUNTS}
     meta = {
         "family": args.family, "binary": str(binary), "binary_sha256": sha(binary),
         "checkout_head": capture("git", "rev-parse", "HEAD"),
@@ -54,11 +67,7 @@ def collect(args):
 
     def simulate(task):
         (trace, mode, period, bandwidth), repeat = task
-        knobs = KNOBS if period is None else f"{KNOBS},probe={period}"
-        command = [str(binary), "-b", "-N", "-B", mode, "-K", knobs]
-        if bandwidth:
-            command.extend(["-W", str(bandwidth)])
-        command.append(str(traces[trace]))
+        command = invocation(binary, task[0])
         run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
         if run.returncode or f"instructions = {COUNTS[trace]}\n" not in run.stdout:
             raise RuntimeError(f"{command}: failed or incomplete\n{run.stderr}\n{run.stdout[-800:]}")
@@ -82,7 +91,36 @@ def collect(args):
 def read_rows(path):
     with gzip.open(path, "rt") as f:
         meta = json.loads(next(f))
-        return meta, [json.loads(line) for line in f]
+        rows = [json.loads(line) for line in f]
+    expected_hashes = {sample_path(trace): sha(ROOT / sample_path(trace)) for trace in COUNTS}
+    if meta["family"] not in {"tage", "runlts"} or meta["trace_sha256"] != expected_hashes:
+        raise ValueError("Legacy sample family or input hashes do not match")
+    valid_cases = set(cases(meta["family"]))
+    seen = set()
+    for r in rows:
+        case = tuple(r["case"])
+        key = case, r["repeat"]
+        if (case not in valid_cases or key in seen or type(r["repeat"]) is not int
+                or r["repeat"] not in (1, 2)):
+            raise ValueError(f"Unexpected or duplicate legacy sample {key}")
+        if type(r["exit_code"]) is not int or r["exit_code"] != 0:
+            raise ValueError(f"Failed legacy process {key}")
+        if r["argv"] != invocation(meta["binary"], case) or r["stderr"]:
+            raise ValueError(f"Unexpected legacy command or diagnostics {key}")
+        t, mode, period, bandwidth = case
+        raw = r["stdout"]
+        parsed = parse(raw)
+        required = [f"BFETCH_PROBE_PERIOD = {period or 0}", f"BFETCH_LOOKAHEAD_PREDICTOR = {mode}",
+                    "PERFECT_BRANCH_PRED = 1", "PERFECT_CACHE = 0", "STRIDE Prefetcher = 0",
+                    f"Main Memory bandwidth: one L3 block every {bandwidth} cycles" if bandwidth
+                    else "Main Memory bandwidth: unlimited"]
+        if (parsed["instructions"] != str(COUNTS[t]) or
+                any(raw.splitlines().count(line) != 1 for line in required)):
+            raise ValueError(f"Legacy report configuration or instruction count differs {key}")
+        seen.add(key)
+    if not rows or not all((case, 1) in seen for case in valid_cases):
+        raise ValueError("Incomplete legacy reference coverage")
+    return meta, rows
 
 
 def check_counters(row):

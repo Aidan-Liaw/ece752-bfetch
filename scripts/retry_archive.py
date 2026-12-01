@@ -100,23 +100,9 @@ def report(rows):
 
 
 def compare_rerun(rows, directory):
-    """Compare same-build CAE pilot logs with the frozen selection and archived IPC."""
-    factors = {"p0": [], "p64": []}
-    print("Trace,configuration,archived_IPC,rerun_IPC")
-    for row in rows[:16]:
-        trace = Path(row["trace"]).with_suffix(".log")
-        for config, period in (("nopf", None), ("p0", 0), ("p64", 64)):
-            metrics = read_run(directory / config / trace, period)
-            if int(metrics["instructions"]) != row["instructions"]:
-                raise ValueError(f"Trace length mismatch for {config}/{trace}")
-            ipc = float(metrics["ipc"])
-            print(f"{row['trace']},{config},{row[config+'_ipc']:.4f},{ipc:.4f}")
-            if config == "nopf":
-                denominator = ipc
-            else:
-                factors[config].append(ipc / denominator)
-    for config, ratios in factors.items():
-        print(f"  rerun {config}: geometric mean gain {geometric_mean(ratios)-1:+.4%}")
+    """Unversioned text cannot authenticate the trace or executable of a new run."""
+    raise ValueError("Fresh comparisons require a campaign plan and validated receipts. "
+                     "See remediation/campaign/README.md. Archived reconstruction uses --csv.")
 
 
 def draw(rows, path):
@@ -153,6 +139,9 @@ def main():
     parser.add_argument("--compare-rerun", type=Path,
                         help="compare 16 same-build runs in DIRECTORY/{nopf,p0,p64}/category/")
     args = parser.parse_args()
+    if args.compare_rerun:
+        parser.error("Loose rerun logs lack run identity. Use remediation/campaign/analysis.py "
+                     "with the pinned plan, assets and receipts.")
     rows = collect()
     report(rows)
     if args.csv:
@@ -162,8 +151,6 @@ def main():
             writer.writerows(rows)
     if args.figure:
         draw(rows, args.figure)
-    if args.compare_rerun:
-        compare_rerun(rows, args.compare_rerun)
 
 
 if __name__ == "__main__":

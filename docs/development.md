@@ -1,5 +1,7 @@
 # Building and testing B-Fetch on Linux
 
+For new collection and current campus transport commands, use the [campaign engineering guide](../remediation/campaign/README.md). The original build, sample and pilot observations below provide development history.
+
 Run the build and sample checks from the repository root. The checked-in CBP2025 integer and floating-point samples exercise the trace reader, pipeline, and predictors. They provide small architectural regression cases. They do not establish accuracy or speedup across the 105 training traces, or agreement with physical hardware. All measurements here used the bundled traces. No synthetic inputs or external corpus are required.
 
 ## Native build
